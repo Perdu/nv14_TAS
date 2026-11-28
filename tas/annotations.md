@@ -366,7 +366,7 @@ The second jump we make on the way up makes us land later, but more to the right
 The last jump to go down is extremlely tight. RTA seems to get a better angle for the stumble, which I can't reproduce (i'm not starting with the same speed)
 
 # 08-1
-rerecords: 2852
+rerecords: 2857
 
 In the beginning, landing the fall with a cj on the bb is slower
 It's extremely annoying to find a turnaround strategy around the switch that doesn't get us killed. This solution works. There may be better ones.
@@ -1512,13 +1512,13 @@ Branch 7: other ending
 You can add an additional bwj in the ascent on the left but you get so much speed that I couldn't find a path that doesn't crash on left wall or ceiling while keeping the same path
 
 # 44-3
-rerecords: 220
+rerecords: 260
 
 Branch 9: attempt at getting switch1 and switch in one jump
 Branch 8: attempt at bbcd on first bb
 
 # 44-4
-rerecords: 208
+rerecords: 212
 
 A bit hell to optimize because of the successions weird angles, steering and going back. A better bruteforcer may find better solutions
 
@@ -1585,10 +1585,11 @@ Branch 8: just surviving the fall (wtf) and using a bbbwj
 Branch 7: faster fall (unrepaired)
 
 # 47-0
-rerecords: 402
+rerecords: 420
 
 Branch 9: optimized rta route (3f slower)
 Branch 8: bounceblocks are a suggestion
+Branch 7: a direct way left from the bbs
 
 Can't get a triple to work on the first slope, I always get a stumble for the 3rd jump
 
@@ -1605,7 +1606,7 @@ Branch 3: going directly up to the switch
 Branch 2: going directly up to the switch using a quad bb
 
 # 47-2
-rerecords: 155
+rerecords: 169
 
 
 
@@ -1655,7 +1656,7 @@ rerecords: 53
 Branch 9: jump on door after switch 0
 
 # 49-0
-rerecords: 87
+rerecords: 109
 
 Branch 9: lmao
 Branch 8: jumping normally on the left wall
@@ -1788,13 +1789,14 @@ rerecords: 276
 
 
 # 52-2
-rerecords: 477
+rerecords: 565
 
 Branch 9: going inbetween the drones in the beginning
 Branch 8: alt ending, a bit slower
 Branch 7: faster way to the switch I couldn't propagate back to the way down (because of the gauss turret)
 Branch 6: another alt ending
 Branch 5: another alt ending (simple jump on lp)
+Branch 4: different ending
 
 # 52-3
 rerecords: 0
@@ -1845,16 +1847,18 @@ rerecords: 283
 
 
 # 54-1
-rerecords: 334
+rerecords: 350
 
 Branch 8: trying to beat the drone
 
 # 54-2
-rerecords: 108
+rerecords: 207
 
 Branch 9: attempt at going up to the roof to go down faster
 Branch 7-8: attempts at using first bb
 Branch 6: quad on the previous bb
+Branch 5: other route using bbbwj
+Branch 4: another bbbwj route
 
 # 54-3
 rerecords: 398
@@ -1867,12 +1871,12 @@ rerecords: 425
 
 
 # 55-0
-rerecords: 1541
+rerecords: 1618
 
-
+Branch 9: faster beginning using thwump boost
 
 # 55-1
-rerecords: 339
+rerecords: 349
 
 This level has so many possibilities, along with so many resync points. This could do level with a physic-based bruteforcer @todo
 
@@ -1884,7 +1888,7 @@ rerecords: 165
 
 
 # 55-3
-rerecords: 190
+rerecords: 223
 
 
 
@@ -3168,4 +3172,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 277133
+# Total rerecords: 277559
