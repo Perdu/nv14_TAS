@@ -1,7 +1,7 @@
 [local]
 search = "population"
-target_frame = 611
-range = "330:611"
+target_frame = 550
+range = "330:550"
 simulate-enemies = false
 objective = "earliest-arrival"
 target_region = "48:68,90:130"
