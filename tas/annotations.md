@@ -1343,7 +1343,7 @@ rerecords: 419
 
 
 # 39-4
-rerecords: 1981
+rerecords: 1984
 
 Branch 9: former TAS going just around the top
 Branch 8: attempt at doing a ceiling push at the top right
@@ -1512,7 +1512,7 @@ Branch 7: other ending
 You can add an additional bwj in the ascent on the left but you get so much speed that I couldn't find a path that doesn't crash on left wall or ceiling while keeping the same path
 
 # 44-3
-rerecords: 260
+rerecords: 266
 
 Branch 9: attempt at getting switch1 and switch in one jump
 Branch 8: attempt at bbcd on first bb
@@ -1656,7 +1656,7 @@ rerecords: 53
 Branch 9: jump on door after switch 0
 
 # 49-0
-rerecords: 109
+rerecords: 124
 
 Branch 9: lmao
 Branch 8: jumping normally on the left wall
@@ -1804,9 +1804,9 @@ rerecords: 0
 
 
 # 52-4
-rerecords: 234
+rerecords: 309
 
-
+Branch 9: clipping through last door
 
 # 53-0
 rerecords: 14
@@ -1814,8 +1814,9 @@ rerecords: 14
 Optimal
 
 # 53-1
-rerecords: 156
+rerecords: 173
 
+Branch 9: attempting to use right wall beneath the drone to go up on the third section
 Branch 8: bwj under the first bb
 Branch 7: jumping on the wall to take switch 0
 
@@ -1827,7 +1828,7 @@ rerecords: 40
 Doing frame-perfect jumps in the doorswitch pipe kills us lmao
 
 # 53-3
-rerecords: 299
+rerecords: 304
 
 Branch 9: attempt at going down first. Drones are in the way.
 
@@ -1847,12 +1848,12 @@ rerecords: 283
 
 
 # 54-1
-rerecords: 350
+rerecords: 365
 
 Branch 8: trying to beat the drone
 
 # 54-2
-rerecords: 207
+rerecords: 208
 
 Branch 9: attempt at going up to the roof to go down faster
 Branch 7-8: attempts at using first bb
@@ -1888,9 +1889,9 @@ rerecords: 165
 
 
 # 55-3
-rerecords: 223
+rerecords: 227
 
-
+Branch 9: attempt at doing a crazy thwump boost
 
 # 55-4
 rerecords: 0
@@ -3172,4 +3173,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 277559
+# Total rerecords: 277700
