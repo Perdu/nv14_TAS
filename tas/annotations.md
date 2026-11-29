@@ -1804,9 +1804,11 @@ rerecords: 0
 
 
 # 52-4
-rerecords: 309
+rerecords: 480
 
 Branch 9: clipping through last door
+Branch 8: working clip
+Branch 7: attempt at clipping through all doors using a triple bb
 
 # 53-0
 rerecords: 14
@@ -1872,7 +1874,7 @@ rerecords: 425
 
 
 # 55-0
-rerecords: 1618
+rerecords: 1646
 
 Branch 9: faster beginning using thwump boost
 
@@ -3173,4 +3175,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 277700
+# Total rerecords: 277899
