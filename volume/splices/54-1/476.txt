@@ -8,5 +8,7 @@ target_region = "605:625,421:541"
 secondary_objective = "min-x"
 require-interaction = ["switch", "testdoor:0"]
 lookback = 3
+#require-jump-frames = "434:444"
+#require-jump-region = "749:769,440:480"
 
 
