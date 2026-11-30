@@ -7,4 +7,4 @@ objective = "earliest-arrival"
 target_region = "405:445,311:331"
 secondary_objective = "max-vy"
 require-interaction = ["switch"]
-
+lookback = 4
