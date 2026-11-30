@@ -550,6 +550,7 @@ def optimise_user_splices(
     start_from_stage_bests: bool = False,
     reference_frames: Sequence[InputFrame] | None = None,
     merge_stage_bests: bool = False,
+    skip_startup_merge: bool = False,
     merge_workers: int | None = None,
     merge_only: bool = False,
     merge_verbose: bool = False,
@@ -587,6 +588,8 @@ def optimise_user_splices(
     """
     if not stages:
         raise ValueError("user splice requires at least one named goal")
+    if type(skip_startup_merge) is not bool:
+        raise ValueError("skip_startup_merge must be a boolean")
     if merge_workers is not None and (type(merge_workers) is not int or merge_workers < 1):
         raise ValueError("merge_workers must be a positive integer")
     merge_worker_count = config.workers if merge_workers is None else merge_workers
@@ -604,6 +607,8 @@ def optimise_user_splices(
                          "input replay, without other seed sources")
     if completion_policy not in ("checkpoint", "complete"):
         raise ValueError("invalid user splice completion policy")
+    if merge_only and skip_startup_merge:
+        raise ValueError("skip_startup_merge cannot be combined with merge-only")
     if merge_only and (not merge_stage_bests or summary_only or from_best is not None):
         raise ValueError("merge-only requires merge_stage_bests, without summary-only or from-best")
     if merge_repair_only and not merge_only:
@@ -2468,7 +2473,12 @@ def optimise_user_splices(
     input_prefix_for_repair = _materialise_splice_tail(source, len(current) - 1)
 
     if merge_stage_bests:
-        run_saved_merge_pass("startup", repair=merge_repair_only)
+        if skip_startup_merge:
+            if progress:
+                progress("[auto:user-splice:merge:startup] skipped "
+                         "(--skip-startup-merge); saved checkpoint seeds remain available")
+        else:
+            run_saved_merge_pass("startup", repair=merge_repair_only)
         if merge_only:
             report_checkpoint_summary("after merges")
             return UserSpliceResult(best_output, improvements, attempts, evaluations)

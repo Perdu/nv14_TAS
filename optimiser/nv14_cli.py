@@ -2108,6 +2108,7 @@ def _load_config_defaults(
         "live_save_best": "auto_splice_live_save_best",
             "merge_only": "auto_splice_merge_only",
             "merge_bests": "auto_splice_merge_bests",
+        "skip_startup_merge": "auto_splice_skip_startup_merge",
         "merge_verbose": "auto_splice_merge_verbose",
         "merge_repair_only": "auto_splice_merge_repair_only",
         "merge_repair_at_end": "auto_splice_merge_repair_at_end",
@@ -3164,6 +3165,11 @@ def build_parser() -> argparse.ArgumentParser:
                          modes=auto_modes, action="store_true",
                          help="attempt replay-verified joins of saved best checkpoints "
                               "across preceding named splices")
+    command.add_argument("--skip-startup-merge", "--splice-skip-startup-merge",
+                         dest="auto_splice_skip_startup_merge", modes=auto_modes,
+                         action="store_true", default=False,
+                         help="skip the initial saved-splice merge before search; "
+                              "keep checkpoint loading and the final merge enabled")
     command.add_argument("--splice-merge-verbose", dest="auto_splice_merge_verbose",
                          modes=auto_modes, action="store_true",
                          help="log every merge pairing/rejection (default: compact progress and saved gains)")
@@ -5056,6 +5062,8 @@ def main() -> None:
             args.auto_random_splice and args.auto_splice_mode == "user" and
             args.auto_splice_files):
         raise SystemExit("splice merge repair requires named multi-splicer Auto mode")
+    if merge_only and args.auto_splice_skip_startup_merge:
+        raise SystemExit("--skip-startup-merge cannot be combined with standalone --merge/--repair/--retime-gains")
     if merge_only:
         # Standalone fast merge and standalone bridge repair both take priority
         # over a persistent [multi-splicer] merge-repair-at-end setting. There
@@ -6115,6 +6123,7 @@ def main() -> None:
                                                        if from_saved_final else False),
                                 reference_frames=reference_frames,
                                 merge_stage_bests=merge_at_start or repair_at_finish or retime_gains,
+                                skip_startup_merge=args.auto_splice_skip_startup_merge,
                                 merge_verbose=args.auto_splice_merge_verbose,
                                 merge_repair_at_end=repair_at_finish,
                                 merge_repair_pairs=args.auto_splice_merge_repair_pairs,
@@ -6211,7 +6220,13 @@ def main() -> None:
                             phase_improvements += merged.improvements
 
                         if args.auto_splice_merge_bests or repair_at_end or retime_gains:
-                            merge_all_saved_stages('startup')
+                            if args.auto_splice_skip_startup_merge:
+                                print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} "
+                                      '[auto:user-splice:merge:startup] skipped '
+                                      '(--skip-startup-merge); saved checkpoint seeds remain available',
+                                      flush=True)
+                            else:
+                                merge_all_saved_stages('startup')
                         # A round is one complete pass across both routes, not
                         # all rounds of the prefix before either branch starts.
                         # Saved stage and branch checkpoints are reloaded by each
@@ -6511,6 +6526,7 @@ def main() -> None:
                     start_from_stage_bests=args.auto_splice_each_best,
                     reference_frames=reference_frames,
                     merge_stage_bests=args.auto_splice_merge_bests or merge_only or repair_at_end or retime_gains,
+                    skip_startup_merge=args.auto_splice_skip_startup_merge,
                     merge_only=merge_only,
                     merge_verbose=args.auto_splice_merge_verbose,
                     merge_repair_only=repair_only,
@@ -6628,6 +6644,7 @@ def main() -> None:
                             start_from_stage_bests=args.auto_splice_each_best,
                             reference_frames=reference_frames,
                             merge_stage_bests=args.auto_splice_merge_bests or merge_only or repair_at_end or retime_gains,
+                            skip_startup_merge=args.auto_splice_skip_startup_merge,
                             merge_only=merge_only,
                             merge_verbose=args.auto_splice_merge_verbose,
                             merge_repair_only=repair_only,
