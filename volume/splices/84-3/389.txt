@@ -1,9 +1,9 @@
 [local]
 search = "population"
-target_frame = 389
-range = "278:389"
-target_region = "91:141,400:440"
+target_frame = 400
+range = "240:400"
+target_region = "91:131,400:440"
 simulate-enemies = false
 objective = "earliest-arrival"
-# secondary_objective = "max-y"
+secondary_objective = "max-y"
 require-interaction = ["testdoor:1"]

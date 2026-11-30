@@ -1,9 +1,10 @@
 [local]
 search = "population"
-target_frame = 767
-range = "645:767"
+target_frame = 777
+range = "620:777"
 target_region = "389:409,42:82"
 simulate-enemies = false
 objective = "earliest-arrival"
 secondary_objective = "min-x"
 require-interaction = ["switch"]
+lookback = 6

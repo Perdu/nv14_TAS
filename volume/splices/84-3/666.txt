@@ -5,5 +5,5 @@ range = "500:666"
 target_region = "674:714,426:466"
 simulate-enemies = false
 objective = "earliest-arrival"
-# secondary_objective = "max-vx"
-# require-interaction = ["testdoor:0"]
+secondary_objective = "max-x"
+require-interaction = ["testdoor:1"]

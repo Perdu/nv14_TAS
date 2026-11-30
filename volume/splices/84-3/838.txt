@@ -6,4 +6,5 @@ target_region = "310:314,204:208"
 simulate-enemies = false
 objective = "earliest-arrival"
 # secondary_objective = "max-vx"
-# require-interaction = ["testdoor:0"]
+require-interaction = ["switch"]
+lookback = 4
