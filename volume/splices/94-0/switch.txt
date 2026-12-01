@@ -5,6 +5,6 @@ range = "132:204"
 simulate-enemies = true
 objective = "earliest-interaction"
 target-object = "switch"
-# secondary_objective = "max-vx"
+secondary_objective = "max-y"
 # require-interaction = ["testdoor:0"]
 
