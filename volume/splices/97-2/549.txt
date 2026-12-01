@@ -10,3 +10,4 @@ require-interaction = ["testdoor:0"]
 
 require-drone-detection = ["drone:0"]
 require-drone-detection-frames = "430:440"
+lookback = 3

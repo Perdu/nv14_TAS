@@ -9,3 +9,4 @@ secondary_objective = "min-x"
 # require-interaction = ["testdoor:0"]
 require-jump-frames = "387:392"
 require-jump-region = "380:410,364:384"
+lookback = 4

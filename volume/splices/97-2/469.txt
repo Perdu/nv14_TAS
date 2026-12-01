@@ -1,7 +1,7 @@
 [local]
 search = "population"
 target_frame = 469
-range = "345:469"
+range = "300:469"
 simulate-enemies = true
 objective = "earliest-arrival"
 target_region = "318:338,158:198"
@@ -10,3 +10,4 @@ secondary_objective = "min-x"
 
 require-drone-detection = ["drone:0"]
 require-drone-detection-frames = "430:440"
+lookback = 5
