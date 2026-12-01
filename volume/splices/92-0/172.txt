@@ -1,0 +1,12 @@
+[local]
+search = "population"
+target_frame = 172
+range = "73:172"
+simulate-enemies = true
+objective = "earliest-arrival"
+target_region = "420:460,435:455"
+secondary_objective = "min-y"
+require-interaction = ["switch"]
+
+
+

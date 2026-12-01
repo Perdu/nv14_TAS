@@ -1,0 +1,2 @@
+[multi-splicer]
+splice-files = ["123", "204", "end"]
