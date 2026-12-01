@@ -7,3 +7,4 @@ simulate-enemies = false
 objective = "earliest-arrival"
 secondary_objective = "min-vy"
 # require-interaction = ["testdoor:0"]
+lookback = 4

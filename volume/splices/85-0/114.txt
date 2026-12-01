@@ -9,3 +9,4 @@ secondary_objective = "min-vy"
 # require-interaction = ["testdoor:0"]
 require-jump-region = "600:680,340:380"
 require-jump-frames = "92:102"
+lookback = 3
