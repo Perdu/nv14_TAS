@@ -1343,7 +1343,7 @@ rerecords: 419
 
 
 # 39-4
-rerecords: 1984
+rerecords: 2027
 
 Branch 9: former TAS going just around the top
 Branch 8: attempt at doing a ceiling push at the top right
@@ -1804,7 +1804,7 @@ rerecords: 0
 
 
 # 52-4
-rerecords: 480
+rerecords: 496
 
 Branch 9: clipping through last door
 Branch 8: working clip
@@ -1879,7 +1879,7 @@ rerecords: 1646
 Branch 9: faster beginning using thwump boost
 
 # 55-1
-rerecords: 349
+rerecords: 361
 
 This level has so many possibilities, along with so many resync points. This could do level with a physic-based bruteforcer @todo
 
@@ -2352,7 +2352,7 @@ rerecords: 169
 Jumping earlier around 238 does not allow to save a frame over rta. The jump is slightly lower, but not enough to save a frame
 
 # 71-1
-rerecords: 980
+rerecords: 1013
 
 Branch 9: taking switch 1 last
 Branch 8: taking switch 1 first
@@ -2364,13 +2364,14 @@ Can't get a corner jump around 160
 Can't get above the mine around 430 directly after the first land. Manage to do it once after a jump (don't remember which) but it was slower and now I can't reproduce it
 
 # 71-2
-rerecords: 278
+rerecords: 362
 
 Branch 9: rcj route, doesn't reach the switch
 Branch 8: starting with corner kick
 Branch 7: starting with jump then ck
 Branch 6: attempt at going under the drone with j+ck route
 Branch 5: double jump near the switch
+Branch 3: bonkers route using bwj then ceiling push
 
 # 71-3
 rerecords: 0
@@ -2408,7 +2409,7 @@ rerecords: 0
 
 
 # 73-0
-rerecords: 91
+rerecords: 97
 
 Don't think there's any hope of saving a frame here
 
@@ -2460,7 +2461,7 @@ Doing an amazing series of jumps on bounceblocks using corners on the way up, we
 Corner jump on the top bounce on the right (the one in the middle) gives us an angle a little bit too low, we hit the edge and stumble way too much
 
 # 75-0
-rerecords: 154
+rerecords: 166
 
 
 
@@ -2525,7 +2526,7 @@ rerecords: 0
 
 
 # 77-3
-rerecords: 548
+rerecords: 672
 
 Branch 2: bb bwj on first bb
 Branch 3: lower bb bwj on second bb
@@ -2599,7 +2600,7 @@ rerecords: 0
 
 
 # 80-0
-rerecords: 56
+rerecords: 87
 
 
 
@@ -2731,11 +2732,12 @@ rerecords: 152
 
 
 # 84-3
-rerecords: 1344
+rerecords: 1399
 
 Branch 8: going back up on the left section using bb and wall
 Branch 7: going back up on the left section using triple bbj
 Branch 6: going back up on the left section using bbbwj
+Branch 5: jump on all bbs on the way up on the left
 
 # 84-4
 rerecords: 0
@@ -3175,4 +3177,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 277899
+# Total rerecords: 278315
