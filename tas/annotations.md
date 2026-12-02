@@ -2732,7 +2732,7 @@ rerecords: 152
 
 
 # 84-3
-rerecords: 1399
+rerecords: 1402
 
 Branch 8: going back up on the left section using bb and wall
 Branch 7: going back up on the left section using triple bbj
@@ -2745,7 +2745,7 @@ rerecords: 0
 
 
 # 85-0
-rerecords: 136
+rerecords: 148
 
 Branch 9: auto-optimiser route, jumping on all steps except step 2
 
@@ -2816,9 +2816,9 @@ rerecords: 0
 
 
 # 87-4
-rerecords: 0
+rerecords: 75
 
-
+Branch 9: upper route on the way back, not taking the trapdoor switches
 
 # 88-0
 rerecords: 85
@@ -2885,14 +2885,14 @@ I tried many different strategies for this one. The optimal one seems to be to m
 I tried jumping directly on the first bb on the left by it was slower due to having to press opposite direction
 
 # 90-1
-rerecords: 0
+rerecords: 32
 
 
 
 # 90-2
-rerecords: 0
+rerecords: 12
 
-
+Branch 9: avoid taking last switch to use door clip to gain speed
 
 # 90-3
 rerecords: 0
@@ -2922,7 +2922,7 @@ rerecords: 153
 Branch 9: attempt at going down and up after switch 1 like the rta run does; can't get to the upper wall of the platform directly
 
 # 91-3
-rerecords: 98
+rerecords: 101
 
 Branch 9: autorun route with double jump on the right wall
 Branch 8: end with an rcj
@@ -2935,9 +2935,9 @@ Branch 9: jumping around 449
 Branch 7: no cj on the 5th line
 
 # 92-0
-rerecords: 0
+rerecords: 90
 
-
+Branch 9: attempt at going up by the right wall
 
 # 92-1
 rerecords: 0
@@ -2963,9 +2963,9 @@ rerecords: 13
 Branch 9: fast way to the top
 
 # 93-0
-rerecords: 0
+rerecords: 94
 
-
+Branch 9: rcj to get to switch 1
 
 # 93-1
 rerecords: 2
@@ -2992,13 +2992,16 @@ rerecords: 89
 Branch 9: start with a wj
 
 # 94-0
-rerecords: 352
+rerecords: 429
 
 Branch 9: jumping on frame 132
 Branch 7: best try at going through the drones
 Branch 6: could almost pass, but too early
-Branch 5: a good call
-Branch 4: an even better call
+Branch 5: thwump bbwj on first thwump to attempt to sneak under the drone
+Branch 4: a very good call
+Banch 3: just some bouncy jump
+
+It's possible to jump 1f earlier after taking the switch but I can't propagate this as the drone really gets in the way
 
 # 94-1
 rerecords: 154
@@ -3177,4 +3180,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 278315
+# Total rerecords: 278713
