@@ -2642,7 +2642,7 @@ Branch 5: todo
 Branch 4: todo
 
 # 81-2
-rerecords: 62
+rerecords: 87
 
 Branch 9: left route by auto optimiser
 Branch 8: attempt at bumping directly right
@@ -2687,7 +2687,7 @@ rerecords: 0
 
 
 # 83-0
-rerecords: 325
+rerecords: 331
 
 
 
@@ -2732,8 +2732,9 @@ rerecords: 152
 
 
 # 84-3
-rerecords: 1402
+rerecords: 1454
 
+Branch 9: just casually walking through the thwump
 Branch 8: going back up on the left section using bb and wall
 Branch 7: going back up on the left section using triple bbj
 Branch 6: going back up on the left section using bbbwj
@@ -2963,7 +2964,7 @@ rerecords: 13
 Branch 9: fast way to the top
 
 # 93-0
-rerecords: 94
+rerecords: 123
 
 Branch 9: rcj to get to switch 1
 
@@ -3107,7 +3108,7 @@ rerecords: 315
 
 
 # 97-4
-rerecords: 104
+rerecords: 111
 
 Can't get a bwj in the beginning
 
@@ -3180,4 +3181,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 278713
+# Total rerecords: 278832
