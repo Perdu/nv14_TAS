@@ -45,8 +45,8 @@ def test_tty_bolds_splice_name_and_frame_gains_and_respects_archive_comparison(m
     _print_user_splice_progress(SAMPLE, color=True, level_identifier='01-0')
     text = output.getvalue()
     assert "[16:02:58] 01-0 [auto:user-splice:summary:pending] \x1b[1m'462'\x1b[22m:" in text
-    assert 'vs input run: \x1b[1m+6\x1b[22m frames' in text
-    assert 'vs best run: \x1b[1m+6\x1b[22m frames' in text
+    assert 'vs input run: \x1b[32m\x1b[1m+6\x1b[22m frames' in text
+    assert 'vs best run: \x1b[32m\x1b[1m+6\x1b[22m frames' in text
     assert '\x1b[31m' not in text  # Equal archived and current sections
 
     output.seek(0)
@@ -54,7 +54,7 @@ def test_tty_bolds_splice_name_and_frame_gains_and_respects_archive_comparison(m
     _print_user_splice_progress(SAMPLE.replace('fastest archived section 67',
                                                'fastest archived section 65'),
                                 color=True, level_identifier='01-0')
-    assert '\x1b[31mfastest archived section 65 frames\x1b[33m' in output.getvalue()
+    assert '\x1b[31mfastest archived section 65 frames\x1b[39m' in output.getvalue()
     output.seek(0)
     output.truncate(0)
     _print_user_splice_progress(SAMPLE.replace('fastest archived section 67',
@@ -93,7 +93,7 @@ def test_new_stage_best_is_indented_with_level_and_gains(monkeypatch):
     printed = output.getvalue()
     assert "01-0 [auto:user-splice:temporary] round 1 stage 6/6 \x1b[1m'462'\x1b[22m: new stage best" in printed
     assert '\n  individual splice gain:' in printed
-    assert '\n  vs input run: \x1b[1m+6\x1b[22m' in printed
+    assert '\n  vs input run: \x1b[32m\x1b[1m+6\x1b[22m' in printed
 
 
 def test_propagated_summary_preserves_status_and_final_splice(monkeypatch):

@@ -283,6 +283,54 @@ _SAVED_GAIN = re.compile(
 )
 _ARCHIVED_SECTION = re.compile(r"fastest archived section (\d+) frames")
 _SECTION_DURATION = re.compile(r"from [^:;]+: (\d+) section frames")
+# A gain is meaningful only relative to the reference named on its own line.
+# Position dx/dy is deliberately NOT a scored pixel gain. The optional bold
+# escapes are inserted by _highlight_user_splice_report before we colour it.
+_GAIN_COMPARISON = re.compile(
+    r"(?P<label>vs (?:input run|best run|registered run|previous best run|previous absolute best): )"
+    r"(?P<value>(?:\x1b\[1m)?(?P<frames>[+-]?\d+)(?:\x1b\[22m)? frames(?: saved)?"
+    r"(?:, (?P<pixels>[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)"
+    r" px(?: saved)?(?: \([^;\n]*?\))?)?)"
+)
+def _is_end_splice_gain_report(message: str) -> bool:
+    """Inspect the *reported* splice, not a later reference to the end goal."""
+    if message.startswith("[auto:user-splice] improved verified final replay (end);"):
+        return True
+    header = message.partition(";")[0]
+    return bool(re.search(r"(?:^|\s)['\"]end['\"]:", header))
+
+
+def _colorize_splice_gain_comparisons(message: str, *, base_color: int | None,
+                                      end_splice: bool = False) -> str:
+    """Colour each scored comparison, leaving ranking and event colours alone.
+
+    Two or more saved frames win regardless of pixels. One saved frame with
+    nonnegative (or unreported) pixels is also green; one with negative pixels
+    is yellow. A positive pixel-only gain is yellow. The named ``end`` splice
+    upgrades every positive gain to green. No gain and frame losses stay white.
+    """
+    restore = str(base_color) if base_color is not None else "39"
+
+    def highlight(match: re.Match[str]) -> str:
+        frames = int(match.group("frames"))
+        pixel_text = match.group("pixels")
+        pixels = float(pixel_text) if pixel_text is not None else None
+        pixel_gain = pixels is not None and pixels > 0
+        if end_splice and (frames > 0 or (frames == 0 and pixel_gain)):
+            shade = "32"
+        elif frames >= 2 or (frames == 1 and (pixels is None or pixels >= 0)):
+            shade = "32"
+        elif frames == 1 or (frames == 0 and pixel_gain):
+            shade = "33"
+        else:
+            # With an event-coloured base, force a no-gain metric to white.
+            if base_color is None:
+                return match.group(0)
+            shade = "39"
+        return (match.group("label") + f"\x1b[{shade}m" + match.group("value") +
+                f"\x1b[{restore}m")
+
+    return _GAIN_COMPARISON.sub(highlight, message)
 
 
 def _format_user_splice_report(message: str, *, level_identifier: str | None) -> str:
@@ -374,7 +422,6 @@ def _print_user_splice_progress(message: str, *, color: bool,
     if formatted != message:
         base = None
         if (message.startswith(('[auto:user-splice:temporary]',
-                                '[auto:user-splice:summary:pending]',
                                 '[auto:hybrid:gain:input]')) or
                 'new saved stage best' in message):
             base = 33
@@ -385,6 +432,9 @@ def _print_user_splice_progress(message: str, *, color: bool,
         formatted = _timestamped_line(formatted, level_identifier=level_identifier)
         if color and sys.stdout.isatty():
             styled = _highlight_user_splice_report(formatted, base_color=base)
+            styled = _colorize_splice_gain_comparisons(
+                styled, base_color=base,
+                end_splice=_is_end_splice_gain_report(message))
             print(f"\x1b[{base}m{styled}\x1b[0m" if base is not None else styled,
                   flush=True)
         else:
@@ -403,8 +453,7 @@ def _print_user_splice_progress(message: str, *, color: bool,
         _print_best_line(_timestamped_line(message, level_identifier=level_identifier), color=color)
     elif message.startswith("[auto:hybrid:gain:input]"):
         _print_temporary_line(_timestamped_line(message, level_identifier=level_identifier), color=color)
-    elif (message.startswith(("[auto:user-splice:temporary]",
-                              "[auto:user-splice:summary:pending]"))
+    elif (message.startswith("[auto:user-splice:temporary]")
           or "new saved stage best" in message
           or "verified stage join" in message):
         _print_temporary_line(_timestamped_line(message, level_identifier=level_identifier), color=color)
@@ -417,7 +466,12 @@ def _print_user_splice_progress(message: str, *, color: bool,
                    else _print_best_line)
         printer(_timestamped_line(message, level_identifier=level_identifier), color=color)
     else:
-        print(_timestamped_line(message, level_identifier=level_identifier), flush=True)
+        line = _timestamped_line(message, level_identifier=level_identifier)
+        if color and sys.stdout.isatty() and message.startswith('[auto:user-splice:summary:'):
+            line = _colorize_splice_gain_comparisons(
+                line, base_color=None,
+                end_splice=_is_end_splice_gain_report(message))
+        print(line, flush=True)
 
 
 @dataclass(frozen=True, slots=True)

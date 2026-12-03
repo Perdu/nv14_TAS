@@ -75,7 +75,7 @@ def test_formatted_summary_has_single_level_prefix_before_tag(monkeypatch):
         "downstream gain: none; splice: frame 120; vs best run: +0 frames saved",
         color=True, level_identifier="32-1")
     result = sink.getvalue()
-    assert result.startswith("\x1b[33m[21:24:08] 32-1 [auto:user-splice:summary:pending] \x1b[1m'end'\x1b[22m:")
+    assert result.startswith("[21:24:08] 32-1 [auto:user-splice:summary:pending] \x1b[1m'end'\x1b[22m:")
     assert "[auto:user-splice:summary:pending] 32-1:" not in result
     assert "\n  downstream gain: none;" in result
 
