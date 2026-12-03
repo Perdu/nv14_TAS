@@ -9,7 +9,8 @@ cd "$SCRIPT_DIR"
 EXTRACT_FOLDER="extract"
 
 if [ $# -lt 1 ]; then
-    OPTIM_FILE="optimiser/wip/optim.ltm"
+    # OPTIM_FILE="optimiser/wip/optim.ltm"
+    OPTIM_FILE=$(ls -t optimiser/wip/*.ltm 2>/dev/null | head -n 1)
 else
     if [ $# -ge 2 ]; then
         if [ $# -ge 3 ]; then
