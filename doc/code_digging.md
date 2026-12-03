@@ -37,3 +37,11 @@ if (inList[PINPUT_L] && inList[PINPUT_R]) {
 ## Radius
 
 Player radius is actually `12 * 0.8333333333333334 = 10.0000000000000008`. See [here](../decompiled_source/scripts/frame_1/DoAction_83.as#L11).
+
+## Jumping on frame 1
+
+I tried various things to be able to jump immediately on the frame after pressing jump. Since we can't press shift and jump at the same time, we have to resort to tricks:
+- holding shift, pressing and releasing another key for 1 frame, then pressing space (while still holding shift),
+- configuring jump to happen on space key, then just holding it when starting a level.
+
+These methods work but do not produce an earlier jump. It turns out we already jump on frame 1, as seen in the demo string. The first frame is not an actual game frame.
