@@ -1,0 +1,162 @@
+    1  export SPLICE=''; export LEVEL='00-0' ; python3 optimize_replay.py local ../n_levels/${LEVEL}.ltm --config ../splices/${LEVEL}/${SPLICE}.txt --output wip/optim.ltm --replay-output wip/${LEVEL}.txt --workers 15 --rounds 20
+    2  export LEVEL='00-0' ; python3 optimize_replay.py auto ../n_levels/${LEVEL}.ltm --config 'examples/config.toml' --output wip/optim.ltm --replay-output wip/${LEVEL}.txt --simulate-enemies --auto-stagnation-runs 3 --workers 15
+    3  export LEVEL='00-0' ; python3 optimize_replay.py auto ../n_levels/${LEVEL}_rta.ltm --config 'examples/config.toml' --output wip/optim.ltm --replay-output wip/${LEVEL}.txt --simulate-enemies --auto-stagnation-runs 3 --workers 15
+    4  for i in 01-4 94-2 ; do python3 tas.py multi "$i" --auto-runs 2 --splice-speed slow --splice-each-best ; done
+    5  python3 tas.py multi 94-2 -l
+    6  python3 tas.py multi 01-4 -l
+    7  python3 tas.py multi 01-4 140
+    8  python3 tas.py hybrid 01-4 140
+    9  python3 tas.py hybrid 01-4 179
+   10  python3 tas.py hybrid 01-4 79
+   11  python3 tas.py hybrid 01-4 72
+   12  python3 tas.py multi 48-4 -l
+   13  python3 tas.py hybriud 81-1 890
+   14  python3 tas.py hybrid 81-1 890
+   15  python3 tas.py hybrid 81-1 811
+   16  python3 tas.py hybrid 81-1 890
+   17  python3 tas.py multi 81-1 --start-at-splice 870 --splice-speed vfast
+   18  python3 tas.py multi 81-1 --start-at-splice 870 --retime-gains
+   19  python3 tas.py multi 81-1 --merge --repair
+   20  python3 tas.py multi 81-1 --start-at-splice 870 --splice-speed vfast
+   21  python3 tas.py hybrid 81-1 1014
+   22  for i in 02-0 02-1 02-2 ; do python3 tas.py multi "$i" --auto-runs 2 --splice-speed slow --splice-each-best ; done
+   23  python3 tas.py hybrid 81-1 890
+   24  python3 tas.py hybrid 81-1 955
+   25  python3 tas.py hybrid 81-1 871
+   26  python3 tas.py hybrid 02-0 184
+   27  python3 tas.py hybrid 02-0 end
+   28  python3 tas.py hybrid 02-2 389
+   29  python3 tas.py hybrid 02-2 427
+   30  python3 tas.py hybrid 02-2 457
+   31  python3 tas.py hybrid 02-3 399
+   32  python3 tas.py multi 02-3 --splice-speed slow --auto-runs 2 --start-at-splice 399
+   33  python3 tas.py multi 02-3 --splice-speed slow --auto-runs 1 --start-at-splice 399 --splice-each-best
+   34  python3 tas.py hybrid 87-1 430
+   35  python3 tas.py hybrid 84-1 -l
+   36  python3 tas.py hybrid 02-3 -l
+   37  python3 tas.py hybrid 02-3 572
+   38  python3 tas.py hybrid 02-3 end
+   39  python3 tas.py multi 02-3 --splice-speed slow --auto-runs 2 --start-at-splice 572 --splice-each-best
+   40  python3 tas.py hybrid 83-2 -l
+   41  ls
+   42  python3 tas.py hybrid 30-4 -l
+   43  python3 tas.py hybrid 30-4 end
+   44  python3 tas.py multi 30-4 --retime-gains
+   45  python3 tas.py multi 30-4 --merge
+   46  python3 tas.py multi 30-4 --repair
+   47  python3 tas.py multi 03-1 -l
+   48  python3 tas.py multi 03-1 end
+   49  python3 tas.py hybrid 03-1 end
+   50  python3 tas.py hybrid 03-1 456
+   51  python3 tas.py hybrid 03-1 end
+   52  python3 tas.py hybrid 03-1 456
+   53  python3 tas.py hybrid 03-1 456 --rounds 50
+   54  python3 tas.py hybrid 03-1 456 --auto-runs 50
+   55  python3 tas.py hybrid 03-1 456 --auto-runs 100
+   56  python3 tas.py hybrid 03-1 end
+   57  python3 tas.py hybrid 87-1 -l
+   58  python3 tas.py hybrid 83-2 -l
+   59  python3 tas.py hybrid 83-2 441
+   60  python3 tas.py hybrid 83-2 390
+   61* python3 tas.py hybrid 03-2 -
+   62  python3 tas.py hybrid 03-1 456 --auto-runs 100
+   63  python3 tas.py hybrid 03-1 301
+   64  python3 tas.py hybrid 03-2 301
+   65  python3 tas.py hybrid 03-4 67
+   66  python3 tas.py check 03-4
+   67  python3 tas.py hybrid 04-0 123
+   68  fg
+   69  python3 tas.py check 04-0
+   70  python3 tas.py hybrid 03-2 -l
+   71  python3 tas.py hybrid 03-2 370
+   72  python3 tas.py hybrid 03-2 455
+   73  python3 tas.py hybrid 03-2 end
+   74  python3 tas.py hybrid 03-2 -l
+   75  python3 tas.py hybrid 03-2 370
+   76  python3 tas.py hybrid 04-0 -l
+   77  python3 tas.py hybrid 04-0 end
+   78  python3 tas.py hybrid 04-0 123
+   79  python3 tas.py hybrid 30-0 end
+   80  python3 tas.py hybrid 30-4 end
+   81  python3 tas.py hybrid 30-4 -l
+   82  python3 tas.py hybrid 03-1 -l
+   83  python3 tas.py hybrid 02-4 -l
+   84  python3 tas.py check 04-1
+   85  python3 tas.py check 80-2
+   86  python3 tas.py hybrid 96-1
+   87  python3 tas.py hybrid 96-1 -l
+   88  python3 tas.py hybrid 96-1 471
+   89  python3 tas.py hybrid 96-1 452
+   90  python3 tas.py hybrid 96-1 switch0
+   91  python3 tas.py hybrid 04-1 -l
+   92  python3 tas.py hybrid 04-1 413
+   93  python3 tas.py hybrid 04-1 454
+   94  python3 tas.py hybrid 02-4 -l
+   95  python3 tas.py hybrid 80-2 -l
+   96* python3 tas.py check 0
+   97  python3 tas.py hybrid 03-4 -l
+   98  python3 tas.py hybrid 00-4 -l
+   99  python3 tas.py hybrid 00-4 124
+  100  python3 tas.py hybrid 03-4 -l
+  101  python3 tas.py hybrid 03-4 155
+  102  python3 tas.py hybrid 05-1 180
+  103  python3 tas.py hybrid 04-3
+  104  python3 tas.py check 04-3
+  105  python3 tas.py check 05-1
+  106  python3 tas.py hybrid 05-1 633
+  107  python3 tas.py check 05-1
+  108  python3 tas.py check 06-2
+  109  for i in 06-2 ; do python3 tas.py multi "$i" --auto-runs 1 --splice-speed vfast --splice-each-best ; done
+  110  for i in 06-2 ; do python3 tas.py multi "$i" --auto-runs 1 --splice-speed vfast --splice-each-best --start-at-splice end ; done
+  111  for i in 06-2 05-1 ; do python3 tas.py multi "$i" --auto-runs 2 --splice-speed slow --splice-each-best ; done
+  112  for i in 05-1 ; do python3 tas.py multi "$i" --auto-runs 2 --splice-speed slow --splice-each-best ; done
+  113  for i in 16-4 18-0 08-1 ; do python3 tas.py multi "$i" --auto-runs 2 --splice-speed slow --splice-each-best ; done
+  114  for i in 08-1 ; do python3 tas.py multi "$i" --auto-runs 1 --splice-speed vfast --splice-each-best ; done
+  115  for i in 08-1 05-4 ; python3 tas.py multi "$i" --auto-runs 1 --splice-speed vfast --splice-each-best ; done ; for i in 06-0 ; do python3 tas.py multi "$i" --auto-runs 2 --splice-speed slow --splice-each-best ; done
+  116  for i in 08-1 05-4 ; do python3 tas.py multi "$i" --auto-runs 1 --splice-speed vfast --splice-each-best ; done ; for i in 06-0 ; do python3 tas.py multi "$i" --auto-runs 2 --splice-speed slow --splice-each-best ; done
+  117  for i in 05-4 08-1 ; do python3 tas.py multi "$i" --auto-runs 1 --splice-speed vfast --splice-each-best ; done ; for i in 06-0 ; do python3 tas.py multi "$i" --auto-runs 1 --splice-speed slow --splice-each-best --start-at-splice 183 ; done
+  118  for i in 06-0 ; do python3 tas.py multi "$i" --auto-runs 1 --splice-speed slow --splice-each-best --start-at-splice 183 ; done ; for i in 05-4 08-1 ; do python3 tas.py multi "$i" --auto-runs 2 --splice-speed slow --splice-each-best ; done ;
+  119  python3 tas.py hybrid 18-0 -l
+  120  python3 tas.py hybrid 04-0 -l
+  121  python3 tas.py hybrid 04-2 -l
+  122  for i in 04-4 ; do python3 tas.py multi "$i" --auto-runs 2 --splice-speed slow --splice-each-best ; done
+  123  python3 tas.py hybrid 04-4 -l
+  124  python3 tas.py multi 03-4 --auto-runs 2 --splice-speed slow --splice-each-best ; python3 tas.py multi 04-4 --auto-runs 2 --splice-speed slow --splice-each-best --start-at-splice 449 ; for i in 40-0 40-3 41-1 42-0 ; do python3 tas.py multi "$i" --auto-runs 2 --splice-speed slow --splice-each-best ; done ;
+  125  python3 tas.py multi 41-1 --auto-runs 2 --splice-speed slow --splice-each-best --start-at-splice end
+  126  python3 tas.py multi 43-0 --auto-runs 2 --splice-speed slow --splice-each-best
+  127  python3 tas.py hybrid 41-1 end --splice-hybrid-cycles 20
+  128  for i in 44-4 45-1 ; do python3 tas.py multi "$i" --auto-runs 2 --splice-speed slow --splice-each-best ; done ;
+  129  for i in 45-1 ; do python3 tas.py multi "$i" --auto-runs 2 --splice-speed slow --splice-each-best ; done ;
+  130  python3 tas.py multi 44-4 --auto-runs 2 --splice-speed slow --splice-each-best --start-at-splice 245
+  131  python3 tas.py multi "45-2" --auto-runs 2 --splice-speed slow --splice-each-best --start-at-splice 412 ; python3 tas.py multi 43-4 --auto-runs 2 --splice-speed slow --splice-each-best --start-at-splice 269 ; python3 tas.py multi 08-1 --auto-runs 1 --splice-speed slow --splice-each-best --stop-at-splice 1078 ; for i in 47-4 48-1; do python3 tas.py multi "$i" --auto-runs 2 --splice-speed slow --splice-each-best ; done ;
+  132  python3 tas.py hybrid 45-2 -l
+  133  python3 tas.py hybrid 43-4 -l
+  134  python3 tas.py auto 43-4
+  135  python3 tas.py multi 08-1 --auto-runs 1 --splice-speed slow --splice-each-best --stop-at-splice 1078 ; for i in 47-4 48-1; do python3 tas.py multi "$i" --auto-runs 2 --splice-speed slow --splice-each-best ; done ;
+  136  python3 tas.py multi 52-2 --auto-runs 2 --splice-speed slow --splice-each-best
+  137  python3 tas.py multi 52-2 --retime-gains
+  138  python3 tas.py hybrid 52-2 655
+  139  python3 tas.py hybrid 52-2 665
+  140  python3 tas.py hybrid 52-2 end
+  141  python3 tas.py hybrid 52-2 665
+  142  python3 tas.py hybrid 52-2 end
+  143  python3 tas.py hybrid 52-2 665
+  144  python3 tas.py hybrid 52-2 end
+  145  python3 tas.py hybrid 52-2 --retime-gains
+  146  python3 tas.py multi 52-2 --retime-gains
+  147  python3 tas.py check 54-2
+  148  python3 tas.py check 54-1
+  149  python3 tas.py check 53-3
+  150  python3 tas.py check 55-0
+  151  python3 tas.py hybrid 55-0 85
+  152  python3 tas.py hybrid 55-0 97
+  153  python3 tas.py hybrid 55-0 267
+  154  python3 tas.py hybrid 55-0 171
+  155  python3 tas.py hybrid 55-0 switch0
+  156  python3 tas.py hybrid 55-0 199
+  157  python3 tas.py hybrid 55-0 214
+  158  python3 tas.py check 55-3
+  159  for i in 54-1 55-1 55-3; do python3 tas.py multi "$i" --auto-runs 2 --splice-speed slow --splice-each-best ; done ;
+  160  for i in 71-1 71-2 73-0 75-0; do python3 tas.py multi "$i" --auto-runs 2 --splice-speed slow --splice-each-best ; done
+  161  python3 tas.py auto 71-1
+  162  history > bash_history_session3_2.txt

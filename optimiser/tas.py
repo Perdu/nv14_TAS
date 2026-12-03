@@ -10,6 +10,9 @@ Examples from optimiser/:
     ./tas.py hybrid 53-4 591 --splice-hybrid-local-rounds 5
     ./tas.py random 55-1
     ./tas.py multi 97-2
+    ./tas.py 97-2 multi   # level and mode can be reversed
+    ./tas.py 97-2 m       # m=multi, h=hybrid, a=auto, c=check
+    ./tas.py 97-2 l       # l=-l (read-only summary; no other mode needed)
     ./tas.py check 97-2      # input feasibility for all route splices
     ./tas.py auto 97-2 -l    # read-only named splice summary (any TAS mode)
     ./tas.py check 97-2 591  # input feasibility for one splice
@@ -34,7 +37,9 @@ from collections.abc import Mapping, Sequence
 ROOT = Path(__file__).resolve().parent
 _MODES = {"auto", "local", "goal", "both", "hybrid", "random", "multi", "merge", "repair", "check"}
 _ALIASES = {"auto-local": "goal", "random-splicer": "random",
-            "multi-splicer": "multi", "merge-repair": "repair"}
+            "multi-splicer": "multi", "merge-repair": "repair",
+            "m": "multi", "h": "hybrid", "a": "auto", "c": "check",
+            "l": "multi", "-l": "multi"}
 _JAFFAR_AUTO = ("--auto-repair-beam-width", "32",
                 "--auto-repair-cache-entries", "16", "--auto-adaptive-repair-windows",
                 "--auto-repair-local-steps", "2000")
@@ -43,12 +48,15 @@ _JAFFAR_LOCAL = ("--local-beam-width", "32",
                  "--local-search-ticks", "20000")
 _HELP = """Usage:
   ./tas.py MODE [LEVEL] [SPLICE] [optimizer flags...]
+  ./tas.py LEVEL MODE [SPLICE] [optimizer flags...]
+  ./tas.py l [LEVEL]        # read-only splice summary (also LEVEL l)
   ./tas.py loop LEVEL [LEVEL ...] [-- optimizer flags...]
 
 Modes: auto, local, goal (Auto endpoint), both (continuous Auto/Local),
        hybrid (one Auto round then N Local rounds), random,
        multi, merge (fast, standalone), repair (bounded, standalone),
        check (read-only input feasibility), loop.
+Shortcuts: m=multi, h=hybrid, a=auto, c=check, l=-l (read-only summary).
 LEVEL defaults to $TAS_LEVEL or $LEVEL. SPLICE to $TAS_SPLICE or $SPLICE.
 Examples:
   ./tas.py auto 53-4
@@ -57,6 +65,9 @@ Examples:
   ./tas.py both 53-4 591
   ./tas.py hybrid 53-4 591 --splice-hybrid-local-rounds 5
   ./tas.py multi 97-2 --auto-runs 5
+  ./tas.py 97-2 m --auto-runs 5
+  ./tas.py 97-2 h end --cycles 20
+  ./tas.py l 97-2         # same as multi 97-2 -l
   ./tas.py check 97-2
   ./tas.py auto 97-2 -l     # same summary as multi 97-2 -l
   ./tas.py check 97-2 591
@@ -166,6 +177,9 @@ def build_command(mode: str, level: str, splice: str | None = None,
                   *, env: Mapping[str, str] | None = None,
                   extra: Sequence[str] = (), jaffar: bool = False) -> list[str]:
     """Return literal argv; do not use a shell or expand file contents."""
+    if mode in ("l", "-l") and not any(
+            value in ("-l", "--ls-splice", "--ls-splices") for value in extra):
+        extra = (*extra, "-l")
     mode = _ALIASES.get(mode, mode)
     if mode not in _MODES:
         raise ValueError(f"unsupported TAS mode {mode!r}")
@@ -304,6 +318,12 @@ def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = N
     dry = "--dry-run" in args
     jaffar = "--jaffar" in args or env.get("TAS_JAFFAR", "").lower() in ("1", "true", "yes")
     args = [value for value in args if value not in ("--dry-run", "--jaffar")]
+    # Accept both MODE LEVEL and LEVEL MODE, without mistaking an optimizer
+    # option or a splice name for a mode. Keep loop's multi-level syntax.
+    if (len(args) >= 2 and args[0] not in _MODES and
+            args[0] not in _ALIASES and args[0] != "loop" and
+            (args[1] in _MODES or args[1] in _ALIASES)):
+        args[0], args[1] = args[1], args[0]
     raw_mode = args.pop(0)
     mode = _ALIASES.get(raw_mode, raw_mode)
     if mode == "loop":
@@ -324,6 +344,9 @@ def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = N
                   else None if mode == "check" else env.get("TAS_SPLICE") or env.get("SPLICE"))
         if args and args[0] == "--":
             args.pop(0)
+        if raw_mode in ("l", "-l") and not any(
+                value in ("-l", "--ls-splice", "--ls-splices") for value in args):
+            args.append("-l")
         tasks = [(mode, level, splice, args)]
     for selected, level, splice, extra in tasks:
         skip_propagation = any(flag in extra for flag in

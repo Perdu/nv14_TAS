@@ -50,3 +50,45 @@ def test_list_requires_route_instead_of_falling_back_to_search(tmp_path, monkeyp
         tas.build_command('auto', '01-0', env={}, extra=['-l'])
     with pytest.raises(ValueError, match='requires a multi-splicer.toml'):
         tas.build_command('local', '01-0', env={}, extra=['-l'])
+
+
+@pytest.mark.parametrize('argv', [
+    ['l', '01-0'],
+    ['01-0', 'l'],
+    ['-l', '01-0'],
+    ['01-0', '-l'],
+    ['l'],
+    ['-l'],
+])
+def test_standalone_list_alias_never_starts_search(
+        tmp_path, monkeypatch, argv):
+    root = tmp_path / 'optimiser'
+    root.mkdir()
+    route = tmp_path / 'splices' / '01-0' / 'multi-splicer.toml'
+    route.parent.mkdir(parents=True)
+    route.write_text('[multi-splicer]\nsplice-files=["end"]\n')
+    monkeypatch.setattr(tas, 'ROOT', root)
+    commands = []
+
+    def run(command, **_kwargs):
+        commands.append(command)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(tas.subprocess, 'run', run)
+    assert tas.main(argv, env={'LEVEL': '01-0'}) == 0
+    assert len(commands) == 1
+    command = commands[0]
+    assert command[2:4] == ['auto', '../n_levels/01-0.ltm']
+    assert '--splice-config' in command
+    assert '--auto-runs' not in command
+    assert command[-1] == '-l'
+    assert not (root / 'wip').exists()
+
+
+def test_list_alias_builder_and_route_validation(tmp_path, monkeypatch):
+    monkeypatch.setattr(tas, 'ROOT', tmp_path)
+    for alias in ('l', '-l'):
+        with pytest.raises(ValueError, match='requires a multi-splicer.toml'):
+            tas.build_command(alias, '01-0', env={})
+        with pytest.raises(ValueError, match='requires a multi-splicer.toml'):
+            tas.main([alias, '01-0', '--dry-run'], env={})

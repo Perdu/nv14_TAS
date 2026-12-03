@@ -1,4 +1,6 @@
 """Shortcuts must expand to the existing verified CLI; never bypass it."""
+import shlex
+
 import pytest
 import tas
 
@@ -130,3 +132,63 @@ def test_local_shared_patience_reaches_backend_parser(tmp_path, monkeypatch):
     assert parsed.search == 'population'
     assert parsed.rounds == 0  # Removes the backend's implicit one-round cap.
     assert parsed.stagnation_rounds == 50
+
+
+@pytest.mark.parametrize(('alias', 'canonical', 'splice', 'flags'), [
+    ('m', 'multi', None, ('--auto-runs', '2')),
+    ('h', 'hybrid', 'end', ('--cycles', '20')),
+    ('a', 'auto', None, ('--workers', '3')),
+    ('a', 'auto', 'end', ('--workers', '3')),
+    ('c', 'check', None, ()),
+    ('c', 'check', 'end', ()),
+])
+@pytest.mark.parametrize('level_first', [False, True])
+def test_short_modes_work_with_both_argument_orders(
+        tmp_path, monkeypatch, capsys, alias, canonical, splice, flags, level_first):
+    root = tmp_path / 'optimiser'
+    root.mkdir()
+    goals = tmp_path / 'splices' / '78-4'
+    goals.mkdir(parents=True)
+    (goals / 'multi-splicer.toml').write_text('[multi-splicer]\nsplice-files=["end"]\n')
+    (goals / 'end.txt').write_text('[local]\nobjective="max-x"\n')
+    monkeypatch.setattr(tas, 'ROOT', root)
+    argv = (['78-4', alias] if level_first else [alias, '78-4'])
+    if splice:
+        argv.append(splice)
+    assert tas.main([*argv, '--', *flags, '--dry-run'], env={}) == 0
+    expected = tas.build_command(canonical, '78-4', splice, env={}, extra=flags)
+    assert capsys.readouterr().out.strip() == shlex.join(expected)
+
+
+def test_short_modes_are_accepted_by_command_builder():
+    for alias, full in (('m', 'multi'), ('a', 'auto')):
+        assert tas.build_command(alias, '78-4', env={}) == tas.build_command(
+            full, '78-4', env={})
+
+
+@pytest.mark.parametrize(('mode', 'splice'), [
+    ('auto', None), ('local', 'end'), ('goal', 'end'),
+    ('both', 'end'), ('hybrid', 'end'), ('random', None),
+    ('multi', None), ('merge', None), ('repair', None), ('check', None),
+])
+def test_full_mode_names_also_support_level_first(
+        tmp_path, monkeypatch, capsys, mode, splice):
+    root = tmp_path / 'optimiser'
+    root.mkdir()
+    goals = tmp_path / 'splices' / '78-4'
+    goals.mkdir(parents=True)
+    (goals / 'multi-splicer.toml').write_text('[multi-splicer]\nsplice-files=["end"]\n')
+    (goals / 'end.txt').write_text('[local]\nobjective="max-x"\n')
+    monkeypatch.setattr(tas, 'ROOT', root)
+    args = ['78-4', mode, *([splice] if splice else []), '--dry-run']
+    assert tas.main(args, env={}) == 0
+    assert capsys.readouterr().out.strip() == shlex.join(
+        tas.build_command(mode, '78-4', splice, env={}))
+
+
+def test_mode_first_existing_modes_and_loop_are_unchanged(capsys):
+    assert tas.main(['auto', '78-4', '--dry-run'], env={}) == 0
+    assert '../n_levels/78-4.ltm' in capsys.readouterr().out
+    assert tas.main(['loop', '78-4', '78-5', '--dry-run'], env={}) == 0
+    text = capsys.readouterr().out
+    assert '../n_levels/78-4.ltm' in text and '../n_levels/78-5.ltm' in text

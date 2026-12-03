@@ -1,0 +1,173 @@
+    1  export SPLICE=''; export LEVEL='00-0' ; python3 optimize_replay.py local ../n_levels/${LEVEL}.ltm --config ../splices/${LEVEL}/${SPLICE}.txt --output wip/optim.ltm --replay-output wip/${LEVEL}.txt --workers 15 --rounds 20
+    2  export LEVEL='00-0' ; python3 optimize_replay.py auto ../n_levels/${LEVEL}.ltm --config 'examples/config.toml' --output wip/optim.ltm --replay-output wip/${LEVEL}.txt --simulate-enemies --auto-stagnation-runs 3 --workers 15
+    3  export LEVEL='00-0' ; python3 optimize_replay.py auto ../n_levels/${LEVEL}_rta.ltm --config 'examples/config.toml' --output wip/optim.ltm --replay-output wip/${LEVEL}.txt --simulate-enemies --auto-stagnation-runs 3 --workers 15
+    4  python3 tas.py hybrid 49-0 -l
+    5  python3 tas.py hybrid 44-3 -l
+    6  python3 tas.py hybrid 54-1 -l
+    7  python3 tas.py hybrid 54-1 90
+    8  python3 tas.py hybrid 54-1 476
+    9  python3 tas.py hybrid 54-1 526
+   10  python3 tas.py hybrid 54-1 476
+   11  python3 tas.py hybrid 54-1 526
+   12  python3 tas.py hybrid 54-2 -l
+   13  python3 tas.py hybrid 53-1 -l
+   14  python3 tas.py hybrid 53-1 423
+   15  python3 tas.py hybrid 53-1 -l
+   16  python3 tas.py hybrid 53-1 end
+   17  python3 tas.py hybrid 53-1 499
+   18  python3 tas.py hybrid 53-1 end
+   19  python3 tas.py hybrid 53-1 423
+   20  python3 tas.py hybrid 53-1 353
+   21  python3 tas.py hybrid 53-1 358
+   22  python3 tas.py multi 53-1 --auto-runs 2 --splice-speed slow --splice-each-best --start-at-splice 423
+   23  python3 tas.py hybrid 53-1 -l
+   24  python3 tas.py hybrid 53-3 -l
+   25  python3 tas.py hybrid 53-3 632
+   26  python3 tas.py hybrid 53-3 687
+   27  python3 tas.py hybrid 53-3 632
+   28  python3 tas.py hybrid 52-2 -l
+   29  python3 tas.py hybrid 49-0 -l
+   30  python3 tas.py hybrid 49-0 279
+   31  python3 tas.py hybrid 49-0 end
+   32  python3 tas.py hybrid 49-0 292
+   33  python3 tas.py hybrid 49-0 279
+   34  python3 tas.py hybrid 49-0 end
+   35  python3 tas.py hybrid 49-0 279
+   36  python3 tas.py hybrid 49-0 end
+   37  python3 tas.py hybrid 49-0 279
+   38  python3 tas.py hybrid 39-4 -l
+   39  python3 tas.py hybrid 39-4 end
+   40  python3 tas.py hybrid 39-4 108
+   41  python3 tas.py hybrid 39-4 -l
+   42  python3 tas.py hybrid 52-688
+   43  python3 tas.py hybrid 52-4 688
+   44  python3 tas.py hybrid 52-4 659
+   45  python3 tas.py hybrid 52-4 end
+   46  python3 tas.py hybrid 52-4 831
+   47  python3 tas.py hybrid 52-4 end
+   48  fg
+   49  python3 tas.py hybrid 52-4 831
+   50  python3 tas.py hybrid 52-4 end
+   51  python3 tas.py hybrid 52-4 600
+   52  python3 tas.py hybrid 52-4 659
+   53  python3 tas.py hybrid 52-4 688
+   54  python3 tas.py hybrid 52-4 536
+   55  python3 tas.py hybrid 52-4 659
+   56  python3 tas.py hybrid 52-4 688
+   57  python3 tas.py hybrid 52-4 743
+   58  python3 tas.py hybrid 52-4 798
+   59  python3 tas.py hybrid 52-4 end
+   60  python3 tas.py hybrid 52-4 743
+   61  python3 tas.py hybrid 52-4 667
+   62  python3 tas.py hybrid 52-4 798
+   63  python3 tas.py hybrid 52-4 end
+   64  python3 tas.py hybrid 52-4 76
+   65* python3 tas.py check 52-4 
+   66  python3 tas.py hybrid 52-4 667
+   67  python3 tas.py hybrid 55-0 -l
+   68  python3 tas.py hybrid 55-0 644
+   69  python3 tas.py hybrid 55-0 -l
+   70  python3 tas.py hybrid 55-0 644
+   71  python3 tas.py hybrid 55-0 711
+   72* python3 tas.py hybrid 52-4
+   73  python3 tas.py hybrid 52-4 667
+   74  python3 tas.py hybrid 52-4 810
+   75  python3 tas.py hybrid 52-4 end
+   76  python3 tas.py hybrid 52-4 810
+   77  python3 tas.py hybrid 52-4 end
+   78  python3 tas.py hybrid 52-4 831
+   79  python3 tas.py hybrid 52-4 end
+   80  python3 tas.py hybrid 52-4 320
+   81  python3 tas.py hybrid 52-4 358
+   82  python3 tas.py hybrid 52-4 445
+   83  python3 tas.py hybrid 52-4 427
+   84  python3 tas.py hybrid 52-4 810
+   85  python3 tas.py hybrid 52-4 861
+   86  python3 tas.py hybrid 52-4 810
+   87  python3 tas.py hybrid 52-4 861
+   88  python3 tas.py hybrid 52-4 810
+   89  python3 tas.py hybrid 52-4 861
+   90  python3 tas.py hybrid 52-4 810
+   91  python3 tas.py check 60-1
+   92  python3 tas.py check 61-0
+   93  python3 tas.py check 61-2
+   94  python3 tas.py check 63-4
+   95  python3 tas.py hybrid 39-4 -l
+   96  python3 tas.py hybrid 39-4 49
+   97  python3 tas.py hybrid 39-4 99
+   98  python3 tas.py hybrid 39-4 147
+   99  python3 tas.py hybrid 39-4 174
+  100  python3 tas.py hybrid 39-4 end
+  101  python3 tas.py hybrid 39-4 -l
+  102  python3 tas.py hybrid 39-4 end
+  103  python3 tas.py auto 39-4
+  104  python3 tas.py auto 55-1 -l
+  105  python3 tas.py auto 55-1 772
+  106  python3 tas.py hybrid 55-1 772
+  107  python3 tas.py auto 55-3 -l
+  108  python3 tas.py auto 49-0 -l
+  109  python3 tas.py auto 52-4 -l
+  110  python3 tas.py auto 60-1 -l
+  111  python3 tas.py auto 61-0 -l
+  112  python3 tas.py auto 61-2 -l
+  113  python3 tas.py check 71-1
+  114  python3 tas.py check 71-2
+  115  python3 tas.py hybrid 71-2 -l
+  116  python3 tas.py hybrid 73-0 end
+  117  python3 tas.py hybrid 77-3 118
+  118  python3 tas.py hybrid 77-3 165
+  119  python3 tas.py hybrid 77-3 109
+  120  python3 tas.py hybrid 77-3 165
+  121  python3 tas.py hybrid 77-3 109
+  122  python3 tas.py hybrid 77-3 165
+  123  python3 tas.py hybrid 77-3 switch
+  124  python3 tas.py hybrid 77-3 end
+  125  python3 tas.py hybrid 77-3 165
+  126  python3 tas.py hybrid 71-1 375
+  127  python3 tas.py hybrid 71-1 -l
+  128  python3 tas.py hybrid 71-1 420
+  129  python3 tas.py hybrid 71-1 end
+  130  python3 tas.py hybrid 71-1 -l
+  131  python3 tas.py hybrid 71-1 279
+  132  python3 tas.py hybrid 71-1 420
+  133  python3 tas.py hybrid 75-0 -l
+  134  python3 tas.py hybrid 75-0 end
+  135  python3 tas.py hybrid 73-0 -l
+  136  python3 tas.py hybrid 71-2 -l
+  137  python3 tas.py hybrid 71-2 end
+  138  python3 tas.py auto 71-2
+  139  python3 tas.py auto 71-2 --simulate-enemies
+  140  python3 tas.py hybrid 52-4 427
+  141  python3 tas.py hybrid 77-3 end
+  142  python3 tas.py hybrid 77-3 165
+  143  python3 tas.py hybrid 77-3 switch
+  144  python3 tas.py hybrid 77-3 164
+  145  python3 tas.py hybrid 77-3 end
+  146  python3 tas.py hybrid 77-3 165
+  147  python3 tas.py hybrid 77-3 end
+  148  python3 tas.py hybrid 77-3 165
+  149  python3 tas.py hybrid 77-3 118
+  150  python3 tas.py hybrid 77-3 165
+  151  python3 tas.py hybrid 77-3 109
+  152  python3 tas.py hybrid 77-3 165
+  153  python3 tas.py hybrid 77-3 133
+  154  python3 tas.py hybrid 77-3 114
+  155  python3 tas.py hybrid 77-3 switch
+  156  python3 tas.py hybrid 77-3 143
+  157  python3 tas.py hybrid 77-3 end
+  158  python3 tas.py auto 77-3
+  159  python3 tas.py hybrid 77-3 end
+  160  python3 tas.py auto 77-3
+  161  python3 tas.py hybrid 77-3 160
+  162  python3 tas.py hybrid 77-3 165
+  163  python3 tas.py hybrid 77-3 112
+  164  python3 tas.py hybrid 77-3 switch
+  165  python3 tas.py hybrid 77-3 end
+  166  python3 tas.py hybrid 77-3 switch
+  167  python3 tas.py hybrid 77-3 112
+  168  python3 tas.py hybrid 77-3 switch
+  169  python3 tas.py hybrid 77-3 112
+  170  python3 tas.py hybrid 77-3 switch
+  171  python3 tas.py hybrid 77-3 end
+  172  ls
+  173  history > bash_history_session1_2.txt
