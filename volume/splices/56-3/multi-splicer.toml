@@ -1,2 +1,2 @@
 [multi-splicer]
-splice-files = ["87", "186", "237", "342", "end"]
+splice-files = ["87", "186", "237", "342", "switch", "end"]
