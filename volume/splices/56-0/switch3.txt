@@ -1,0 +1,12 @@
+[local]
+search = "population"
+target_frame = 273
+range = "0:273"
+simulate-enemies = false
+objective = "earliest-interaction"
+target-object = "testdoor:3"
+# secondary_objective = "max-vx"
+require-interaction = ["testdoor:4"]
+
+
+
