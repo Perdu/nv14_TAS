@@ -1,0 +1,23 @@
+[local]
+search = "population"
+# target_frame = 192
+# range = "0:192"
+target_frame = 370
+range = "260:370"
+simulate-enemies = false
+objective = "earliest-interaction"
+target-object = "testdoor:4"
+# secondary_objective = "max-vx"
+# require-interaction = ["testdoor:0"]
+#require-jump-frames = "316:326"
+#require-jump-region = "479:499,498:518"
+# vy-window = ":-4"
+
+[[local.require-jumps]]
+frames = "315:328"
+region = "479:499,498:518"
+
+[[local.require-jumps]]
+frames = "330:350"
+region = "605:630,484:508"
+

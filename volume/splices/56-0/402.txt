@@ -1,12 +1,14 @@
 [local]
 search = "population"
-target_frame = 402
-range = "287:402"
-simulate-enemies = true
+target_frame = 412
+range = "150:280"
+simulate-enemies = false
 objective = "earliest-arrival"
 target_region = "193:213,546:586"
 secondary_objective = "min-x"
 require-interaction = ["testdoor:3", "testdoor:4"]
-
+require-jump-frames = "260:277"
+require-jump-region = "606:626,488:508"
+lookback = 3
 
 
