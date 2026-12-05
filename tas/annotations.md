@@ -366,7 +366,7 @@ The second jump we make on the way up makes us land later, but more to the right
 The last jump to go down is extremlely tight. RTA seems to get a better angle for the stumble, which I can't reproduce (i'm not starting with the same speed)
 
 # 08-1
-rerecords: 2857
+rerecords: 2877
 
 In the beginning, landing the fall with a cj on the bb is slower
 It's extremely annoying to find a turnaround strategy around the switch that doesn't get us killed. This solution works. There may be better ones.
@@ -1850,8 +1850,9 @@ rerecords: 283
 
 
 # 54-1
-rerecords: 365
+rerecords: 390
 
+Branch 9: trying to wj off the structure under switch 0
 Branch 8: trying to beat the drone
 
 # 54-2
@@ -1891,7 +1892,7 @@ rerecords: 165
 
 
 # 55-3
-rerecords: 227
+rerecords: 250
 
 Branch 9: attempt at doing a crazy thwump boost
 
@@ -1901,9 +1902,10 @@ rerecords: 0
 
 
 # 56-0
-rerecords: 0
+rerecords: 327
 
-
+Branch 9: route going down on the left side, then up on the right side
+Branch 7: attempt at using the right wall at startup
 
 # 56-1
 rerecords: 416
@@ -1916,14 +1918,16 @@ Branch 5: no last jump in the middle ascent
 Branch 4: funny descent
 
 # 56-2
-rerecords: 0
+rerecords: 58
 
-
+Branch 9: attempt at direct jump to the rcj to the switch
 
 # 56-3
-rerecords: 0
+rerecords: 100
 
-
+Branch 9: switch3, switch, switch2
+Branch 8: attempt at clipping through the door by falling
+Branch 7: best attempt at clipping through the final door
 
 # 56-4
 rerecords: 1835
@@ -1953,7 +1957,7 @@ rerecords: 111
 F9: Going high over middle. Unable to get past mine and drone.
 
 # 57-2
-rerecords: 0
+rerecords: 12
 
 
 
@@ -1976,9 +1980,10 @@ rerecords: 1257
 
 
 # 58-1
-rerecords: 0
+rerecords: 99
 
-
+Branch 9: other route above the mine at the top
+Branch 8: right path
 
 # 58-2
 rerecords: 538
@@ -2563,7 +2568,7 @@ rerecords: 0
 
 
 # 78-4
-rerecords: 1050
+rerecords: 1190
 
 First tased level, the intro was still done manually
 
@@ -2571,8 +2576,7 @@ Not faster:
 - Starting on the left in the beginning
 - Corner jump in the end
 
-Did not work:
-- use the small portion of the slope next to the mines to land on the previous-to-last row. It's possible on the second row (but slower), but somehow I can't get it to work on the other one, because the drone restrict possible trajectories
+Branch 9: For the end section, direct jump on the wall instead of double jump using the slope (with slower arrival)
 
 # 79-0
 rerecords: 0
@@ -2610,7 +2614,7 @@ rerecords: 18
 
 
 # 80-2
-rerecords: 175
+rerecords: 218
 
 Branch 9: a faster beginning that needs everything redone. I need better bruteforcers for this @todo
 Branch 8: getting so much speed we just crash on the tile
@@ -3181,4 +3185,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 278832
+# Total rerecords: 279679
