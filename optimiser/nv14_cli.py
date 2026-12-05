@@ -307,7 +307,9 @@ def _colorize_splice_gain_comparisons(message: str, *, base_color: int | None,
     Two or more saved frames win regardless of pixels. One saved frame with
     nonnegative (or unreported) pixels is also green; one with negative pixels
     is yellow. A positive pixel-only gain is yellow. The named ``end`` splice
-    upgrades every positive gain to green. No gain and frame losses stay white.
+    upgrades every positive gain to green. Frame losses, or pixel losses with
+    no frame gain, are red; zero change is white. A positive frame gain takes
+    priority over a negative pixel delta (the existing green/yellow rules).
     """
     restore = str(base_color) if base_color is not None else "39"
 
@@ -322,6 +324,8 @@ def _colorize_splice_gain_comparisons(message: str, *, base_color: int | None,
             shade = "32"
         elif frames == 1 or (frames == 0 and pixel_gain):
             shade = "33"
+        elif frames < 0 or (frames == 0 and pixels is not None and pixels < 0):
+            shade = "31"
         else:
             # With an event-coloured base, force a no-gain metric to white.
             if base_color is None:
