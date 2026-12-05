@@ -8,6 +8,7 @@ Examples from optimiser/:
     ./tas.py goal 53-4 591
     ./tas.py both 53-4 591
     ./tas.py hybrid 53-4 591 --splice-hybrid-local-rounds 5
+    ./tas.py 55-4 765      # LEVEL SPLICE defaults to hybrid
     ./tas.py random 55-1
     ./tas.py multi 97-2
     ./tas.py 97-2 multi   # level and mode can be reversed
@@ -27,6 +28,7 @@ See --help for TAS_* environment variables and --jaffar settings.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -49,6 +51,7 @@ _JAFFAR_LOCAL = ("--local-beam-width", "32",
 _HELP = """Usage:
   ./tas.py MODE [LEVEL] [SPLICE] [optimizer flags...]
   ./tas.py LEVEL MODE [SPLICE] [optimizer flags...]
+  ./tas.py LEVEL SPLICE [optimizer flags...]  # defaults to hybrid
   ./tas.py l [LEVEL]        # read-only splice summary (also LEVEL l)
   ./tas.py loop LEVEL [LEVEL ...] [-- optimizer flags...]
 
@@ -67,6 +70,7 @@ Examples:
   ./tas.py multi 97-2 --auto-runs 5
   ./tas.py 97-2 m --auto-runs 5
   ./tas.py 97-2 h end --cycles 20
+  ./tas.py 55-4 765 --cycles 20  # same as 55-4 hybrid 765
   ./tas.py l 97-2         # same as multi 97-2 -l
   ./tas.py check 97-2
   ./tas.py auto 97-2 -l     # same summary as multi 97-2 -l
@@ -318,9 +322,14 @@ def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = N
     dry = "--dry-run" in args
     jaffar = "--jaffar" in args or env.get("TAS_JAFFAR", "").lower() in ("1", "true", "yes")
     args = [value for value in args if value not in ("--dry-run", "--jaffar")]
-    # Accept both MODE LEVEL and LEVEL MODE, without mistaking an optimizer
-    # option or a splice name for a mode. Keep loop's multi-level syntax.
-    if (len(args) >= 2 and args[0] not in _MODES and
+    # Accept MODE LEVEL, LEVEL MODE, or LEVEL SPLICE (implicit hybrid).
+    # Only infer hybrid for a numeric level identifier and a positional
+    # splice name, never for a flag or an existing mode/alias.
+    if (len(args) >= 2 and re.fullmatch(r"\d+-\d+", args[0]) and
+            args[1] not in _MODES and args[1] not in _ALIASES and
+            not args[1].startswith("-")):
+        args.insert(0, "hybrid")
+    elif (len(args) >= 2 and args[0] not in _MODES and
             args[0] not in _ALIASES and args[0] != "loop" and
             (args[1] in _MODES or args[1] in _ALIASES)):
         args[0], args[1] = args[1], args[0]

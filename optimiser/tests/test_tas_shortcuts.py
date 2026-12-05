@@ -192,3 +192,52 @@ def test_mode_first_existing_modes_and_loop_are_unchanged(capsys):
     assert tas.main(['loop', '78-4', '78-5', '--dry-run'], env={}) == 0
     text = capsys.readouterr().out
     assert '../n_levels/78-4.ltm' in text and '../n_levels/78-5.ltm' in text
+
+
+@pytest.mark.parametrize('splice', ['765', 'end'])
+def test_level_and_splice_without_mode_defaults_to_hybrid(
+        tmp_path, monkeypatch, capsys, splice):
+    root = tmp_path / 'optimiser'
+    root.mkdir()
+    goals = tmp_path / 'splices' / '55-4'
+    goals.mkdir(parents=True)
+    (goals / f'{splice}.txt').write_text('[local]\nobjective="max-x"\n')
+    monkeypatch.setattr(tas, 'ROOT', root)
+    argv = ['55-4', splice, '--cycles', '20', '--dry-run']
+    assert tas.main(argv, env={}) == 0
+    implicit = capsys.readouterr().out
+    assert tas.main(['55-4', 'hybrid', splice, '--cycles', '20', '--dry-run'],
+                    env={}) == 0
+    assert implicit == capsys.readouterr().out
+    assert '--goal-config' in implicit
+    assert f'../splices/55-4/{splice}.txt' in implicit
+
+
+@pytest.mark.parametrize('args', [
+    ['55-4', 'm'], ['55-4', 'l'], ['55-4', 'h', '765'],
+    ['55-4', 'multi'], ['h', '55-4', '765'],
+])
+def test_implicit_hybrid_does_not_override_explicit_modes(
+        tmp_path, monkeypatch, capsys, args):
+    root = tmp_path / 'optimiser'
+    root.mkdir()
+    goals = tmp_path / 'splices' / '55-4'
+    goals.mkdir(parents=True)
+    (goals / 'multi-splicer.toml').write_text(
+        '[multi-splicer]\nsplice-files=["765"]\n')
+    (goals / '765.txt').write_text('[local]\nobjective="max-x"\n')
+    monkeypatch.setattr(tas, 'ROOT', root)
+    assert tas.main([*args, '--dry-run'], env={}) == 0
+    expanded = capsys.readouterr().out
+    if args[1] in ('m', 'multi', 'l'):
+        assert 'multi-splicer.toml' in expanded
+        assert '--goal-config' not in expanded
+    else:
+        assert '--goal-config' in expanded
+
+
+def test_implicit_hybrid_rejects_missing_splice_and_unknown_first_token():
+    with pytest.raises(ValueError, match='unknown mode'):
+        tas.main(['55-4', '--dry-run'], env={})
+    with pytest.raises(ValueError, match='unknown mode'):
+        tas.main(['not-a-level', '765', '--dry-run'], env={})
