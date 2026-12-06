@@ -711,12 +711,12 @@ rerecords: 957
 
 
 # 17-3
-rerecords: 720
+rerecords: 722
 
 
 
 # 17-4
-rerecords: 460
+rerecords: 464
 
 
 
@@ -733,19 +733,21 @@ Branch 7: on the way down, use two stumbles instead of catching the wall
 I have to jump that high to the exit switch, otherwise I don't land right enough to slow down on the wall
 
 # 18-1
-rerecords: 1215
+rerecords: 1270
 
-
+Branch 9: alternate, more direct ending
 
 # 18-2
-rerecords: 304
+rerecords: 311
 
 
 
 # 18-3
-rerecords: 344
+rerecords: 440
 
-
+Branch 9: attempting a triple bb
+Branch 8: falling right to the doorway (useless)
+Branch 7: end with wj (slower)
 
 # 18-4
 rerecords: 853
@@ -1897,9 +1899,9 @@ rerecords: 250
 Branch 9: attempt at doing a crazy thwump boost
 
 # 55-4
-rerecords: 0
+rerecords: 73
 
-
+Branch 9: attempt at starting with wj then cj
 
 # 56-0
 rerecords: 327
@@ -1918,7 +1920,7 @@ Branch 5: no last jump in the middle ascent
 Branch 4: funny descent
 
 # 56-2
-rerecords: 58
+rerecords: 68
 
 Branch 9: attempt at direct jump to the rcj to the switch
 
@@ -1957,9 +1959,10 @@ rerecords: 111
 F9: Going high over middle. Unable to get past mine and drone.
 
 # 57-2
-rerecords: 12
+rerecords: 76
 
-
+Branch 9: attempt at taking switch 3 later with speed boost
+Branch 7: faster way to the pacelock
 
 # 57-3
 rerecords: 1337
@@ -1980,7 +1983,7 @@ rerecords: 1257
 
 
 # 58-1
-rerecords: 99
+rerecords: 101
 
 Branch 9: other route above the mine at the top
 Branch 8: right path
@@ -3185,4 +3188,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 279679
+# Total rerecords: 279992
