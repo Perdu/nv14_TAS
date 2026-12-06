@@ -1,0 +1,12 @@
+[local]
+search = "population"
+target_frame = 213
+range = "137:213"
+simulate-enemies = true
+objective = "earliest-arrival"
+target_region = "686:706,110:150"
+secondary_objective = "min-x"
+require-interaction = ["testdoor:3"]
+lookback = 3
+
+
