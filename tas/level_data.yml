@@ -1742,7 +1742,7 @@
   Speedrun:
     time: 250 f
     diff_with_0th: 42 f (1.050)
-    authors: Raif and TAS Optimiser
+    authors: Raif, TAS Optimiser and zapkt
     optimization_level: 7
     distance_to_door: 0.7521413110495558
     demo: |-
