@@ -674,8 +674,8 @@ simulate-enemies = %s
 %s
 %s
 ]],
-         f_ig,
-         target_prev, f_ig,
+         f_ig + 10,
+         target_prev, f_ig + 10,
          simulate_enemies,
          objective_string,
          secondary_objective,
