@@ -89,7 +89,7 @@ def test_skip_alt_route_allows_invalid_unused_short_branch(tmp_path):
     _level, _source, _output, argv = _make_routes(tmp_path)
     routes = tmp_path / 'routes.toml'
     routes.write_text('[multi-splicer]\nsplice-files=["230","end"]\n'
-                      'alt-route=["not-in-primary","240","230"]\n'
+                      'alt-route=["not-in-primary","240","bad-rejoin"]\n'
                       'skip-alt-route=true\n')
     assert parse_arguments(argv[1:]).auto_splice_alt_route == ()
     with pytest.raises(SystemExit, match='short alt-route'):
@@ -310,12 +310,26 @@ def test_short_alt_route_expands_seams_in_original_order():
     assert _expand_named_splice_alt_route(primary, expected) == expected
 
 
+def test_short_alt_route_can_diverge_from_the_very_start():
+    primary = ("77", "100", "121", "156", "185", "226", "254", "285",
+               "318", "363", "381", "427", "512", "end")
+    assert _expand_named_splice_alt_route(primary, ("42", "82", "100")) == (
+        "42", "82", *primary[1:])
+    # A branch with a single different opening stage also works.
+    assert _expand_named_splice_alt_route(primary, ("42", "100")) == (
+        "42", *primary[1:])
+    # A shared start seam still retains the prefix preceding it.
+    assert _expand_named_splice_alt_route(primary, ("100", "111", "156")) == (
+        "77", "100", "111", *primary[3:])
+
+
 @pytest.mark.parametrize(('short', 'error'), [
-    (("403", "482"), "at least one divergent"),
-    (("404", "482", "527"), "start and end"),
-    (("403", "482", "528"), "start and end"),
+    (("403", "527"), "at least one divergent"),
+    (("403", "482", "528"), "must end"),
+    (("404", "482", "528"), "must end"),
     (("527", "482", "403"), "must follow"),
     (("403", "479", "527"), "must not duplicate"),
+    (("404", "479", "527"), "must not duplicate"),
     (("403", "482", "482", "527"), "duplicate names"),
 ])
 def test_short_alt_route_rejects_invalid_seams(short, error):
@@ -723,6 +737,64 @@ def test_configured_ltm_branch_seeds_alternate_only_not_primary(tmp_path, monkey
     assert calls[2][1:3] == (False, True)
     assert calls[3][1:3] == (True, False)
     assert 'alternate route input: inputs9' in capsys.readouterr().out
+
+
+def test_distinct_route_beginnings_rejoin_at_100_using_inputs9(
+    tmp_path, monkeypatch, capsys,
+):
+    """The primary starts at 77; inputs9 starts at 42 and rejoins at 100."""
+    argv = _ltm_alt_branch_route(tmp_path)
+    goals = tmp_path / 'goals'
+    for name in ('77', '100', '121', '42', '82'):
+        (goals / f'{name}.txt').write_text(
+            '[local]\nobjective="min-x"\ntarget-frame=10\nrange="0:10"\n')
+    routes = tmp_path / 'routes.toml'
+    routes.write_text('[multi-splicer]\n'
+                      'splice-files=["77","100","121","end"]\n'
+                      'alt-route=["42","82","100"]\n'
+                      'branch=9\n')
+    args = parse_arguments(argv[1:])
+    assert args.auto_splice_alt_route == ('42', '82', '100', '121', 'end')
+    calls = []
+
+    def fake_search(_level, frames, stages, config, **kwargs):
+        calls.append((tuple(s.name for s in stages), frames[0].left,
+                      frames[0].right, kwargs.get('merge_only', False)))
+        return us.UserSpliceResult(tuple(frames), 0, 0, 0)
+
+    monkeypatch.setattr(us, 'optimise_user_splices', fake_search)
+    monkeypatch.setattr(sys, 'argv', argv + [
+        '--auto-runs', '1', '--no-final-auto'])
+    main()
+    stages = [item[0] for item in calls if not item[3]]
+    assert stages == [
+        ('77',), ('42', '82'), ('100',), ('100',), ('121', 'end')]
+    assert calls[0][1:3] == (False, True)   # primary 'inputs'
+    assert calls[1][1:3] == (True, False)   # alternate 'inputs9'
+    log = capsys.readouterr().out
+    assert 'alternate route input: inputs9' in log
+    assert 'primary-branch' in log and 'alternate-branch' in log
+
+
+def test_distinct_route_beginning_can_be_selected_directly(
+    tmp_path, monkeypatch,
+):
+    argv = _setup_alt_start_dispatch(
+        tmp_path, monkeypatch, ('77', '100', '121', 'end'),
+        ('42', '82', '100'))
+    args = parse_arguments(argv[1:] + ['--start-at-splice', '42'])
+    assert args.auto_splice_alt_route == ('42', '82', '100', '121', 'end')
+    calls = []
+
+    def fake_search(_level, frames, stages, config, **kwargs):
+        calls.append((tuple(s.name for s in stages), kwargs.get('start_at')))
+        return us.UserSpliceResult(tuple(frames), 0, 0, 0)
+
+    monkeypatch.setattr(us, 'optimise_user_splices', fake_search)
+    monkeypatch.setattr(sys, 'argv', argv + [
+        '--start-at-splice', '42', '--no-final-auto'])
+    main()
+    assert calls == [(('42', '82', '100', '121', 'end'), '42')]
 
 
 def test_missing_alt_branch_errors_unless_alt_route_skipped(tmp_path, monkeypatch):

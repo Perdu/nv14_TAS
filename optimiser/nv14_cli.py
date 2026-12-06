@@ -2771,32 +2771,42 @@ def _single_splice_both_arguments(argv: Sequence[str]) -> list[str]:
 def _expand_named_splice_alt_route(
     primary: Sequence[str], alternate: Sequence[str],
 ) -> tuple[str, ...]:
-    """Expand a short alternative branch between two primary-route seams.
+    """Expand an alternate branch that rejoins the primary route.
 
-    ``[A, X, Y, B]`` replaces the primary stages strictly between A and B.
+    ``[A, X, Y, B]`` replaces the primary stages strictly between shared
+    seams A and B. ``[X, Y, B]`` is also valid when the two routes have
+    different beginnings: X and Y replace the primary prefix before B.
     Full routes ending in ``end`` retain their historical meaning.
     """
     primary, alternate = tuple(primary), tuple(alternate)
     if not alternate or alternate[-1] == "end":
         return alternate
-    if len(alternate) < 3:
-        raise ValueError("short alt-route must contain start seam, at least one "
-                         "divergent splice, and end seam")
     if len(set(primary)) != len(primary) or len(set(alternate)) != len(alternate):
         raise ValueError("splice-files and short alt-route must not contain duplicate names")
     left, right = alternate[0], alternate[-1]
-    if left not in primary or right not in primary:
-        raise ValueError("short alt-route must start and end at names in splice-files "
-                         f"(got {left!r} and {right!r})")
-    start, stop = primary.index(left), primary.index(right)
-    if stop <= start:
-        raise ValueError("short alt-route end seam must follow its start seam "
-                         "in splice-files")
-    duplicate = [name for name in alternate[1:-1] if name in primary]
+    if right not in primary:
+        raise ValueError("short alt-route must end at a name in splice-files "
+                         f"(got {right!r})")
+    if left in primary:
+        if len(alternate) < 3:
+            raise ValueError("short alt-route must contain start seam, at least one "
+                             "divergent splice, and end seam")
+        start, stop = primary.index(left), primary.index(right)
+        if stop <= start:
+            raise ValueError("short alt-route end seam must follow its start seam "
+                             "in splice-files")
+        prefix = primary[:start + 1]
+        branch_start = 1  # The first alternate entry is the shared start seam.
+    else:
+        # The alternate route diverges at frame zero, before any primary
+        # splice. Its first name is itself a divergent stage, not a seam.
+        prefix = ()
+        branch_start = 0
+    duplicate = [name for name in alternate[branch_start:-1] if name in primary]
     if duplicate:
         raise ValueError("short alt-route divergent splices must not duplicate "
                          f"primary-route splices: {', '.join(duplicate)}")
-    return primary[:start + 1] + alternate[1:-1] + primary[stop:]
+    return prefix + alternate[branch_start:-1] + primary[primary.index(right):]
 
 
 def _start_selects_alternate_route(
