@@ -7,6 +7,7 @@ objective = "earliest-arrival"
 target_region = "290:330,467:487"
 secondary_objective = "min-y"
 require-interaction = ["switch"]
-
+require-jump-frames = "131:141"
+require-jump-region = "314:344,516:546"
 
 

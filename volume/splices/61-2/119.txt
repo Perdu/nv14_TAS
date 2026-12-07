@@ -7,6 +7,7 @@ objective = "earliest-arrival"
 target_region = "407:427,504:544"
 secondary_objective = "min-vx"
 # require-interaction = ["testdoor:0"]
-
+require-jump-frames = "109:119"
+require-jump-region = "443:473,513:553"
 
 
