@@ -750,7 +750,7 @@ Branch 8: falling right to the doorway (useless)
 Branch 7: end with wj (slower)
 
 # 18-4
-rerecords: 853
+rerecords: 861
 
 I tried rcj and cj in the very beginning but there's no interesting path
 
@@ -759,7 +759,7 @@ Quad on the lower left bounceblock followed by jumps on two bbs above gets you t
 Branch 9: I tried optimizing the beginning, but it turned out to be slower than 0th
 
 # 19-0
-rerecords: 2458
+rerecords: 2462
 
 Branch 9: attempt at slowing earlier on the way down
 Branch 8: using a cj for the way to the doorswitch
@@ -776,18 +776,18 @@ Branch 5: triple on the bb using Raif's start
 Branch 4: triple on lowest bb (idk I was desperate to try anything at that point)
 
 # 19-2
-rerecords: 1195
+rerecords: 1238
 
 bwj after exit switch: 685.9,527.7
 F9: Low Rocket Early Jump 
 
 # 19-3
-rerecords: 802
+rerecords: 816
 
 
 
 # 19-4
-rerecords: 966
+rerecords: 1003
 
 Didn't work:
 - in the beginning, jumping right from before the launchpad to reach the platform: it's very tightly too short (the ceiling pushes us down)
@@ -801,18 +801,19 @@ Somehow, the stumble on the middle rectangle make us gain 1 frame when reaching 
 Stumble in the end is faster with subpixel optimization
 
 # 20-0
-rerecords: 150
+rerecords: 152
 
 
 
 # 20-1
-rerecords: 433
+rerecords: 437
 
 I tried various stuff, notably to keep going left, then hold right while jumping (see branch 9).
 
 # 20-2
-rerecords: 1264
+rerecords: 1280
 
+Branch 9: rta beginning
 Branch 8: RTA route a bit more optimized for the beginning
 
 It might be possible to still save frames on the descent on the way to the doorswitch (+ way back up)
@@ -820,9 +821,10 @@ It might be possible to still save frames on the descent on the way to the doors
 Also, possible tile jump on the way up, on the tile we use to get pushed right?
 
 # 20-3
-rerecords: 231
+rerecords: 252
 
 Branch 9: attempt at starting with a cj
+Branch 8: alt route on the left
 
 # 20-4
 rerecords: 460
@@ -1920,7 +1922,7 @@ Branch 5: no last jump in the middle ascent
 Branch 4: funny descent
 
 # 56-2
-rerecords: 68
+rerecords: 70
 
 Branch 9: attempt at direct jump to the rcj to the switch
 
@@ -3188,4 +3190,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 279992
+# Total rerecords: 280143
