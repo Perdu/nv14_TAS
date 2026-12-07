@@ -1,12 +1,9 @@
 [local]
 search = "population"
-target_frame = 390
-range = "322:390"
+target_frame = 400
+range = "322:400"
 simulate-enemies = false
-objective = "earliest-arrival"
+objective = "max-vx"
 target_region = "572:592,360:440"
-secondary_objective = "max-vx"
 # require-interaction = ["testdoor:0"]
-vx-window = "3.5:"
-
-
+velocity-frames = "370:386"

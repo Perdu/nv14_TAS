@@ -1,0 +1,10 @@
+[local]
+search = "population"
+target_frame = 450
+range = "300:450"
+simulate-enemies = false
+objective = "max-vy"
+target_region = "375:415,508:538"
+# secondary_objective = "max-vy"
+# require-interaction = ["testdoor:0"]
+velocity-frames = "420:450"

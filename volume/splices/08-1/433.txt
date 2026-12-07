@@ -7,3 +7,4 @@ simulate-enemies = false
 objective = "earliest-arrival"
 # secondary_objective = "max-vx"
 # require-interaction = ["testdoor:0"]
+vy-window = "3:"

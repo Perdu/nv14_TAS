@@ -1,0 +1,14 @@
+[local]
+search = "population"
+target_frame = 239
+range = "90:239"
+simulate-enemies = false
+objective = "earliest-arrival"
+target_region = "144:184,87:127"
+# secondary_objective = "max-vx"
+# require-interaction = ["testdoor:0"]
+require-drone-detection = ["drone:0"]
+require-drone-detection-frames = "230:240"
+
+
+

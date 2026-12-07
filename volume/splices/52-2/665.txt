@@ -9,4 +9,4 @@ secondary_objective = "min-y"
 # require-interaction = ["testdoor:0"]
 #require-jump-frames = "641:651"
 #require-jump-region = "625:645,402:442"
-y-window = "-20:-9"
+# y-window = "-20:-9"

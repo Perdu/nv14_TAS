@@ -1,0 +1,11 @@
+[local]
+search = "population"
+target_frame = 635
+range = "553:635"
+simulate-enemies = true
+objective = "min-vx"
+target_region = "649:669,219:259"
+require-interaction = ["switch"]
+velocity-frames = "610:630"
+vy-window = ":-6"
+
