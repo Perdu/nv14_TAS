@@ -366,7 +366,7 @@ The second jump we make on the way up makes us land later, but more to the right
 The last jump to go down is extremlely tight. RTA seems to get a better angle for the stumble, which I can't reproduce (i'm not starting with the same speed)
 
 # 08-1
-rerecords: 2877
+rerecords: 2881
 
 In the beginning, landing the fall with a cj on the bb is slower
 It's extremely annoying to find a turnaround strategy around the switch that doesn't get us killed. This solution works. There may be better ones.
@@ -782,12 +782,12 @@ bwj after exit switch: 685.9,527.7
 F9: Low Rocket Early Jump 
 
 # 19-3
-rerecords: 816
+rerecords: 827
 
 
 
 # 19-4
-rerecords: 1003
+rerecords: 1012
 
 Didn't work:
 - in the beginning, jumping right from before the launchpad to reach the platform: it's very tightly too short (the ceiling pushes us down)
@@ -1793,7 +1793,7 @@ rerecords: 276
 
 
 # 52-2
-rerecords: 565
+rerecords: 576
 
 Branch 9: going inbetween the drones in the beginning
 Branch 8: alt ending, a bit slower
@@ -2049,7 +2049,7 @@ rerecords: 43
 Delaying the last jump to get more push by the downwards slope saves 1 frame
 
 # 60-1
-rerecords: 0
+rerecords: 16
 
 
 
@@ -2069,7 +2069,7 @@ rerecords: 301
 
 
 # 61-0
-rerecords: 0
+rerecords: 7
 
 
 
@@ -2619,7 +2619,7 @@ rerecords: 18
 
 
 # 80-2
-rerecords: 218
+rerecords: 220
 
 Branch 9: a faster beginning that needs everything redone. I need better bruteforcers for this @todo
 Branch 8: getting so much speed we just crash on the tile
@@ -2741,13 +2741,14 @@ rerecords: 152
 
 
 # 84-3
-rerecords: 1454
+rerecords: 1461
 
 Branch 9: just casually walking through the thwump
 Branch 8: going back up on the left section using bb and wall
 Branch 7: going back up on the left section using triple bbj
 Branch 6: going back up on the left section using bbbwj
 Branch 5: jump on all bbs on the way up on the left
+Branch 4: casually walking through the thwump
 
 # 84-4
 rerecords: 0
@@ -3030,7 +3031,7 @@ rerecords: 113
 Branch 9: full speed at the switch (too high for rcj at full speed)
 
 # 94-4
-rerecords: 168
+rerecords: 170
 
 
 
@@ -3122,7 +3123,7 @@ rerecords: 111
 Can't get a bwj in the beginning
 
 # 98-0
-rerecords: 163
+rerecords: 166
 
 Branch 9: bwj on the first tile
 Branch 7: attempt at doing wj on the first 2 tiles
@@ -3190,4 +3191,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 280143
+# Total rerecords: 280215
