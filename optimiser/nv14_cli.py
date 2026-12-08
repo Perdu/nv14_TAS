@@ -2199,6 +2199,8 @@ def _load_config_defaults(
         "skip_startup_merge": "auto_splice_skip_startup_merge",
         "no_inter_round_auto": "auto_splice_no_inter_round_auto",
         "no_final_auto": "auto_splice_no_inter_round_auto",
+        "global_auto_stagnation_rounds": "auto_splice_global_auto_stagnation_rounds",
+        "inter_round_auto_stagnation_rounds": "auto_splice_global_auto_stagnation_rounds",
         "merge_verbose": "auto_splice_merge_verbose",
         "merge_repair_only": "auto_splice_merge_repair_only",
         "merge_repair_at_end": "auto_splice_merge_repair_at_end",
@@ -2343,6 +2345,7 @@ _AUTO_RANDOM_SPLICE_OPTIONS = frozenset({
     "auto_splice_start", "auto_splice_start_first_round_only",
     "auto_splice_stop", "auto_splice_from_best",
     "auto_splice_single", "auto_splice_no_inter_round_auto",
+    "auto_splice_global_auto_stagnation_rounds",
 })
 
 
@@ -3274,7 +3277,15 @@ def build_parser() -> argparse.ArgumentParser:
                          dest="auto_splice_no_inter_round_auto",
                          modes=auto_modes, action="store_true", default=False,
                          help="named multi-splicer: omit whole-run Auto between rounds "
-                              "and after the final merge (5 stagnant Auto rounds per pass)")
+                              "and after the final merge")
+    command.add_argument("--global-auto-stagnation-rounds",
+                         "--inter-round-auto-stagnation-rounds",
+                         dest="auto_splice_global_auto_stagnation_rounds",
+                         modes=auto_modes, type=parse_positive_int, default=5,
+                         metavar="N",
+                         help="named multi-splicer: stop each whole-run Auto pass "
+                              "after N consecutive stagnant rounds, both between "
+                              "splice rounds and after the final merge (default: 5)")
     command.add_argument("--splice-merge-verbose", dest="auto_splice_merge_verbose",
                          modes=auto_modes, action="store_true",
                          help="log every merge pairing/rejection (default: compact progress and saved gains)")
@@ -5250,7 +5261,8 @@ def _run_inter_round_multisplicer_auto(
 
     campaign = optimise_autonomous_campaign(
         level, best, config, workers=args.workers,
-        runs=0, stagnation_runs=5, progress=progress,
+        runs=0, stagnation_runs=args.auto_splice_global_auto_stagnation_rounds,
+        progress=progress,
         best_callback=publish, status=lambda line: print(message(line), flush=True),
         level_identifier=level_identifier)
     # A normally returned campaign can have a final leader not reported by its

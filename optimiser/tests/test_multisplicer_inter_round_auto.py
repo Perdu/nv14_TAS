@@ -31,6 +31,56 @@ def test_inter_round_auto_skip_modes_and_opt_out():
         assert not cli._inter_round_multisplicer_auto_enabled(_args(*options))
 
 
+def test_global_auto_stagnation_rounds_config_and_cli(tmp_path):
+    default = _args()
+    assert default.auto_splice_global_auto_stagnation_rounds == 5
+
+    cfg = tmp_path / "multi.toml"
+    cfg.write_text('[multi-splicer]\nfiles = ["end"]\nglobal-auto-stagnation-rounds = 8\n')
+    from_config = cli.parse_arguments([
+        'auto', 'replay.ltm', '--splice-config', str(cfg)])
+    assert from_config.auto_splice_global_auto_stagnation_rounds == 8
+    # The explicit CLI flag overrides the TOML value.
+    cli_override = cli.parse_arguments([
+        'auto', 'replay.ltm', '--splice-config', str(cfg),
+        '--global-auto-stagnation-rounds', '3'])
+    assert cli_override.auto_splice_global_auto_stagnation_rounds == 3
+    alias = _args('--inter-round-auto-stagnation-rounds', '7')
+    assert alias.auto_splice_global_auto_stagnation_rounds == 7
+    # This setting does not affect the per-splice Auto stagnation limit.
+    assert (cli_override.auto_splice_auto_stagnation_rounds ==
+            default.auto_splice_auto_stagnation_rounds)
+    for invalid in ('0', '-1', 'abc'):
+        with pytest.raises(SystemExit):
+            _args('--global-auto-stagnation-rounds', invalid)
+    with pytest.raises(SystemExit, match='require --auto-random-splice'):
+        cli.parse_arguments(['auto', 'replay.ltm', '--global-auto-stagnation-rounds', '3'])
+
+
+def test_global_auto_stagnation_rounds_passes_to_inter_round_and_final_campaign(monkeypatch, tmp_path):
+    frames = (InputFrame(right=True),) * 10
+    monkeypatch.setattr(cli, 'evaluate_replay_with_sentinel',
+                        lambda level, body: _test_eval(body))
+    monkeypatch.setattr(cli, 'verify_trimmed_replay',
+                        lambda level, body, **kwargs: _test_eval(body))
+    observed = []
+
+    def campaign(level, body, config, **kwargs):
+        observed.append((kwargs['runs'], kwargs['stagnation_runs']))
+        return SimpleNamespace(result=SimpleNamespace(
+            best=AutoCandidate((*body, InputFrame()), _test_eval(body), 'same')),
+            completed_runs=3, interrupted=False)
+
+    monkeypatch.setattr(cli, 'optimise_autonomous_campaign', campaign)
+    for final in (False, True):
+        cli._run_inter_round_multisplicer_auto(
+            object(), [frames], args=_args('--global-auto-stagnation-rounds', '3'),
+            source=SimpleNamespace(), output_path=tmp_path / 'best.ltm',
+            replay_output_path=None, level_identifier='55-4', color=False,
+            round_number=1, final_pass=final)
+    assert observed == [(0, 3), (0, 3)]
+
+
 def test_inter_round_auto_campaign_is_unbounded_five_stagnant_and_full_replay(monkeypatch, tmp_path):
     """The outer multi-splicer --auto-runs=1 must not cap the final pass."""
     args = _args("--auto-runs", "1", "--iterations", "10", "--workers", "3")

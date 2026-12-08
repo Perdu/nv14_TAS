@@ -137,3 +137,4 @@ merge-verbose = false
 # Run global Auto between multi-splicer rounds and after the final merge.
 # Each pass stops after 5 consecutive stagnant Auto rounds.
 no-inter-round-auto = false
+global-auto-stagnation-rounds = 5
