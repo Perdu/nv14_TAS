@@ -341,11 +341,12 @@ def _replace_section_inputs(
     tick inclusive. Using the numeric splice labels or target deadlines as
     slice offsets would copy the wrong inputs when arrival is early.
 
-    This is only a proposed search seed; callers must replay-verify the
-    resulting goal(s) before offering it as a feasible transplant.
+    This is only a proposed search seed: the graft need not reach the later
+    goal. The normal stage search gets a chance to repair it before any
+    candidate can be accepted or saved.
     """
     if not (0 <= base_from <= base_to < len(base) and
-            0 <= archive_from < archive_to < len(archive)):
+            0 <= archive_from <= archive_to < len(archive)):
         raise ValueError("invalid physical section boundaries for archived splice")
     return (tuple(base[:base_from + 1]) +
             tuple(archive[archive_from + 1:archive_to + 1]) +
@@ -998,86 +999,70 @@ def optimise_user_splices(
                      f"restored {len(archived_frontiers[-1])} validated archive candidate(s); "
                      f"up to {config.frontier} actively searched per source")
 
-    def fastest_archived_section_seed(
-        index: int, bases: Sequence[tuple[InputFrame, ...]],
-    ) -> tuple[tuple[InputFrame, ...], str] | None:
-        """Search one independently archived section at its *own* stage.
+    def fastest_archived_section(
+        index: int,
+    ) -> tuple[int, tuple[InputFrame, ...], int, int] | None:
+        """Find the fastest *measured* archive, not a pre-validated graft.
 
-        Frontier ranking normally selects the earliest absolute arrival,
-        whereas the fastest previous->current section can be on a later
-        arriving replay. Ordinary n-1/n-2 search seeds and merge/repair do
-        not guarantee this section receives an independent stage search.
-
-        Prefer placing that section on a currently selected source prefix.
-        Arrival ticks for both replays determine the input slices, including
-        any change of section length. Never assume a literal splice filename
-        or a target deadline is the input offset. Verify both bounding goals
-        after transplantation; otherwise search the intact, already verified
-        archived replay instead of claiming a physically valid graft.
+        The archived replay establishes the physical section boundaries.
+        Select it before the ordinary seeds, but do not transplant it until
+        those seeds have finished: the destination must be the stage's newest
+        best result, not a stale n-1/n-2 frontier.
         """
-        if index == 0 or not bases:
+        if index == 0:
             return None
-        # Saved sections may be shorter than their named deadline when a
-        # prior merge completed the replay early. For search-time scoring,
-        # absent trailing inputs are neutral, not an out-of-range error.
-        needed_tick = max(stages[index-1].goal.target_frame,
+        needed_tick = max(stages[index - 1].goal.target_frame,
                           stages[index].goal.target_frame)
         timed = []
         for archived in archived_frontiers[index]:
-            span = section_duration(index, archived)
-            if span is None:
+            duration = section_duration(index, archived)
+            if duration is None:
                 continue
             workspace = _materialise_splice_tail(archived, needed_tick)
-            timed.append((span, original_endpoints[index].evaluate(workspace).objective_key,
+            timed.append((duration,
+                          original_endpoints[index].evaluate(workspace).objective_key,
                           workspace))
         if not timed:
             return None
-        duration, _rank, archive = min(timed, key=lambda item: (item[0], item[1]))
-        prior_endpoint, endpoint = original_endpoints[index - 1:index + 1]
-        archived_start = prior_endpoint.evaluate(archive).frame
-        archived_end = endpoint.evaluate(archive).frame
-        if archived_start == archived_end:
-            # Two independently satisfied goals may occur on the same tick.
-            # There are no intervening input frames to transplant, but the
-            # archived replay is still a valid separate search seed.
-            return archive, ("fastest archived section (0 frames); "
-                             "intact archived replay (zero-length section)")
-        # Only a handful of already scheduled sources are considered for a
-        # transplant. These are the strongest n-1/n-2 seeds, and checking all
-        # saved frontiers here would add considerable replay overhead.
-        for raw_base in bases[:4]:
-            # Prior-stage checkpoints may be trimmed at their own finish/goal
-            # tick. The later goal's neutral tail is implicit, but the strict
-            # endpoint scorer requires that it be materialised explicitly.
-            base = _materialise_splice_tail(raw_base, needed_tick)
-            prior = prior_endpoint.evaluate(base)
-            destination = endpoint.evaluate(base)
-            if (not prior.feasible or not destination.feasible or
-                    prior.frame > destination.frame or
-                    destination.frame - prior.frame <= duration):
-                continue
-            candidate = _replace_section_inputs(
-                base, archive, prior.frame, destination.frame,
-                archived_start, archived_end)
-            if candidate == base or candidate == archive or candidate in bases:
-                continue
-            candidate = _materialise_splice_tail(
-                candidate, stages[index].goal.target_frame)
-            # Check both ends on the *resulting* trajectory, not on different
-            # donor replays. Other route-control and completion rules still
-            # apply in the ordinary stage candidate acceptance gate.
-            new_prior = prior_endpoint.evaluate(candidate)
-            new_destination = endpoint.evaluate(candidate)
-            if not new_prior.feasible or not new_destination.feasible:
-                continue
-            return candidate, (f"fastest archived section ({duration} frames); "
-                               f"transplanted inputs "
-                               f"{archived_start + 1}:{archived_end + 1} -> "
-                               f"{prior.frame + 1}:{prior.frame + duration + 1}")
-        # A failed graft must not discard the intact fastest measured section.
-        # Its source replay is independently feasible at this named goal.
-        return archive, (f"fastest archived section ({duration} frames); "
-                         "intact archived replay (no verified transplant)")
+        duration, _rank, archive = min(timed, key=lambda row: (row[0], row[1]))
+        return (duration, archive,
+                original_endpoints[index - 1].evaluate(archive).frame,
+                original_endpoints[index].evaluate(archive).frame)
+
+    def transplant_fastest_archived_section(
+        index: int, base: tuple[InputFrame, ...],
+        archived_section: tuple[int, tuple[InputFrame, ...], int, int],
+    ) -> tuple[tuple[InputFrame, ...], str] | None:
+        """Try the donor inputs on a current route; feasibility is NOT needed.
+
+        Only the preceding goal must be reached by the base, to locate the
+        actual start of the section. A base that has not reached the current
+        goal yet can use its target deadline as the end of the replaceable
+        interval. The result is a search seed, never a published checkpoint.
+        """
+        duration, archive, archived_from, archived_to = archived_section
+        needed_tick = max(stages[index - 1].goal.target_frame,
+                          stages[index].goal.target_frame)
+        base = _materialise_splice_tail(base, needed_tick)
+        prior = original_endpoints[index - 1].evaluate(base)
+        if not prior.feasible:
+            return None
+        destination = original_endpoints[index].evaluate(base)
+        base_end = (destination.frame if destination.feasible and
+                    destination.frame > prior.frame else
+                    stages[index].goal.target_frame)
+        if base_end <= prior.frame:
+            return None
+        candidate = _replace_section_inputs(
+            base, archive, prior.frame, base_end, archived_from, archived_to)
+        candidate = _materialise_splice_tail(candidate, stages[index].goal.target_frame)
+        if candidate == base:
+            return None
+        return candidate, (f"fastest archived section ({duration} frames); "
+                           f"transplanted inputs "
+                           f"{archived_from + 1}:{archived_to + 1} -> "
+                           f"{prior.frame + 1}:{prior.frame + duration + 1}; "
+                           "unverified graft, searching for a feasible result")
 
     def publish_frontier(i: int, candidates: Sequence[tuple[InputFrame, ...]]) -> None:
         if frontier_callback is None or summary_only:
@@ -2694,20 +2679,13 @@ def optimise_user_splices(
                             progress(f"[auto:user-splice:realign] {description}; "
                                      "verified source checkpoint; next stage search seed only")
                     break
-            if not single_input_seed:
-                # In the multi-splicer, reserve one additional search seed for
-                # the fastest measurable archived section, independent of
-                # the active frontier quota and the endpoint's absolute rank.
-                # Standalone Hybrid remains strictly input-only.
-                archived_seed = fastest_archived_section_seed(index, branches)
-                if archived_seed is not None:
-                    candidate, description = archived_seed
-                    if candidate not in branches:
-                        branches.append(candidate)
-                        archived_seed_details[candidate] = description
-                        if progress:
-                            progress(f"[auto:user-splice:archive-seed] "
-                                     f"{stage.name!r}: {description}")
+            # Reserve the fastest archived section for a *final* seed. Do not
+            # assemble it yet: earlier seeds may discover a better section to
+            # receive the donor's inputs. A graft does not need to be feasible
+            # before search, and the intact archived replay is never used as
+            # a fallback for a failed graft.
+            archived_section = (fastest_archived_section(index)
+                                if not single_input_seed else None)
             if active_phase is not None and index == stage_begin:
                 # Never search another route before recovering the interrupted
                 # backend. The other viable routes remain archived separately.
@@ -2745,8 +2723,13 @@ def optimise_user_splices(
                          use_current_run else "")
                 if active_phase is not None and index == stage_begin:
                     order = "resumed backend, then " + order
+                seed_count = (f"up to {len(branches) + 1} seed(s)" if
+                              archived_section is not None else
+                              f"{len(branches)} seed(s)")
+                archive_note = (", archived transplant last" if
+                                archived_section is not None else "")
                 progress(f"[auto:user-splice] {stage.name!r}: "
-                         f"{len(branches)} seed(s): {order}{labels} frontiers "
+                         f"{seed_count}: {order}{labels} frontiers{archive_note} "
                          f"({counts} available; lookback {stage_config.stage_lookback})")
             # Previously discovered stage elites are valid candidates without
             # spending more simulation proposals to rediscover them.
@@ -2754,7 +2737,62 @@ def optimise_user_splices(
             for saved in elites[index]:
                 if stage_feasible(saved, index):
                     eligible[saved] = original_endpoints[index].evaluate(saved).objective_key
-            for seed_index, branch in enumerate(branches, 1):
+            planned_seeds = len(branches) + int(archived_section is not None)
+
+            def ordered_search_seeds():
+                # This generator is deliberately lazy. The final candidate is
+                # constructed only after the preceding _search_stage calls
+                # have updated ``eligible`` and stage_checkpoints.
+                yield from branches
+                if archived_section is None:
+                    return
+                # Choose the best *current* stage result, including results
+                # obtained during this round, before older saved/source runs.
+                # If no stage result reaches the goal yet, still attempt a
+                # transplant on the best available source prefix.
+                ranked_bases = list(sorted(eligible, key=eligible.__getitem__))
+                checkpoint = stage_checkpoints[index]
+                if checkpoint is not None and checkpoint not in ranked_bases:
+                    checkpoint_score = original_endpoints[index].evaluate(
+                        _materialise_splice_tail(
+                            checkpoint, stage.goal.target_frame))
+                    if checkpoint_score.feasible:
+                        checkpoint_rank = checkpoint_score.objective_key
+                        insertion = next((position for position, candidate
+                                          in enumerate(ranked_bases)
+                                          if eligible[candidate] > checkpoint_rank),
+                                         len(ranked_bases))
+                        ranked_bases.insert(insertion, checkpoint)
+                ranked_bases.extend(branches)
+                seen_bases = set()
+                for base in ranked_bases:
+                    if base in seen_bases:
+                        continue
+                    seen_bases.add(base)
+                    graft = transplant_fastest_archived_section(
+                        index, base, archived_section)
+                    if graft is None:
+                        continue
+                    candidate, description = graft
+                    # The archived seed should add a distinct search, not
+                    # repeat a normal seed (or an identical native prefix).
+                    if (candidate in branches or
+                            len(_unique_search_seeds(stage_levels[index],
+                                                     [*branches, candidate],
+                                                     stage.start)) <= len(branches)):
+                        continue
+                    archived_seed_details[candidate] = description
+                    if progress:
+                        progress(f"[auto:user-splice:archive-seed] "
+                                 f"{stage.name!r}: {description}")
+                    yield candidate
+                    return
+                if progress:
+                    progress(f"[auto:user-splice:archive-seed] "
+                             f"{stage.name!r}: no distinct transplantable "
+                             "current route; archived seed skipped")
+
+            for seed_index, branch in enumerate(ordered_search_seeds(), 1):
                 # Sources are ranked *within* their own checkpoint objective,
                 # not by the score of the stage we are about to search.
                 source_detail = "input/best completed replay"
@@ -2803,7 +2841,7 @@ def optimise_user_splices(
                                       "(shared by the two backends when search=both)")
                     progress(f"[auto:user-splice] round {round_no+1}/{config.rounds or chr(8734)} "
                              f"stage {index+1}/{len(stages)} {stage.name!r} "
-                             f"seed {seed_index}/{len(branches)} [{source_detail}]; "
+                             f"seed {seed_index}/{planned_seeds} [{source_detail}]; "
                              f"range {stage.start}:{stage.end}, target {stage.goal.target_frame}; "
                              f"search={'Auto -> Local' if stage_config.search_backend == 'both' else stage_config.search_backend}; "
                              f"{allocation}")
@@ -3089,7 +3127,7 @@ def optimise_user_splices(
                     progress(
                         f"[auto:user-splice:seed] round {round_no+1}/{config.rounds or chr(8734)} "
                         f"stage {index+1}/{len(stages)} {stage.name!r} "
-                        f"seed {seed_index}/{len(branches)} [{source_detail}]: "
+                        f"seed {seed_index}/{planned_seeds} [{source_detail}]: "
                         f"{time.monotonic()-seed_started:.1f}s; cycles {cycle_info}; "
                         f"backend calls {calls}; evaluations {used}; "
                         f"early exits {exits}" + (f" ({reasons})" if reasons else "")

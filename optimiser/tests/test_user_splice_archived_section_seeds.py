@@ -84,7 +84,7 @@ def test_multi_adds_transplanted_fastest_section_seed(monkeypatch):
                for m in messages)
 
 
-def test_unverified_transplant_falls_back_to_intact_archived_replay(monkeypatch):
+def test_unverified_graft_is_still_searched_last_without_archived_fallback(monkeypatch):
     level, source, archive, stitched, stages = _setup(monkeypatch, graft_feasible=False)
     calls = []
     messages = []
@@ -95,10 +95,72 @@ def test_unverified_transplant_falls_back_to_intact_archived_replay(monkeypatch)
         completion_policy='checkpoint',
         saved_stage_frontiers={'462': [archive]}, progress=messages.append)
     searched = [frames for name, frames in calls if name == '462']
-    assert archive in searched
-    assert not any(frames[:len(stitched)] == stitched for frames in searched)
-    assert any('intact archived replay (no verified transplant)' in m
+    assert searched[0] == source
+    # The donor is not a fallback search seed. The graft does not reach the
+    # goal, but Local/Auto still receives it and can try to repair it.
+    assert not any(frames == archive for frames in searched)
+    assert searched[-1][:len(stitched)] == stitched
+    assert any('unverified graft, searching for a feasible result' in m
                for m in messages)
+    assert not any('intact archived replay' in m for m in messages)
+
+
+def test_last_graft_uses_best_found_by_earlier_seeds(monkeypatch):
+    level, source, archive, _stitched, stages = _setup(monkeypatch)
+    improved = (InputFrame(left=True), *source[1:])
+    original_evaluate = EndpointEvaluator.evaluate
+
+    def promoted(self, frames):
+        result = original_evaluate(self, frames)
+        if self.goal.target_frame == 25 and tuple(frames)[:len(improved)] == improved:
+            return replace(result, feasible=True, frame=10, score=-10.0,
+                           secondary_score=0.0)
+        return result
+
+    monkeypatch.setattr(EndpointEvaluator, 'evaluate', promoted)
+    searched = []
+
+    def fake_search(_level, frames, stage, *_a, **_kw):
+        searched.append((stage.name, tuple(frames)))
+        if stage.name == '462' and tuple(frames) == source:
+            return ((improved, 10),), 0, 1
+        return (), 0, 1
+
+    monkeypatch.setattr(us, '_search_stage', fake_search)
+    optimise_user_splices(
+        level, source, stages, RandomSpliceConfig(rounds=1, iterations=2),
+        completion_policy='checkpoint', saved_stage_frontiers={'462': [archive]})
+    searched_462 = [frames for name, frames in searched if name == '462']
+    assert searched_462[0] == source
+    assert searched_462[-1] != archive
+    assert searched_462[-1][0] == improved[0]  # Prefix from new stage best
+    assert searched_462[-1][6:13] == archive[7:14]  # Donor's fast section
+
+
+def test_final_transplant_uses_deadline_if_current_route_does_not_reach_goal(monkeypatch):
+    level, source, archive, _stitched, stages = _setup(monkeypatch)
+    observed = EndpointEvaluator.evaluate
+
+    def no_current_goal(self, frames):
+        score = observed(self, frames)
+        if self.goal.target_frame == 25 and tuple(frames)[:len(source)] == source:
+            return replace(score, feasible=False)
+        return score
+
+    monkeypatch.setattr(EndpointEvaluator, 'evaluate', no_current_goal)
+    searched = []
+    monkeypatch.setattr(us, '_search_stage', lambda _level, frames, stage, *_a, **_kw:
+                        (searched.append((stage.name, tuple(frames))) or (), 0, 1))
+    optimise_user_splices(
+        level, source, stages, RandomSpliceConfig(rounds=1, iterations=2),
+        completion_policy='checkpoint', saved_stage_frontiers={'462': [archive]})
+    stage_seeds = [frames for name, frames in searched if name == '462']
+    assert stage_seeds[0] == source
+    # With no feasible destination on the active source, use the configured
+    # target tick as the splice end and search the newly transplanted inputs.
+    assert len(stage_seeds) == 2
+    assert stage_seeds[-1] != archive
+    assert stage_seeds[-1][6:13] == archive[7:14]
 
 
 def test_standalone_single_input_hybrid_does_not_add_archive_seed(monkeypatch):
@@ -148,8 +210,11 @@ def test_zero_duration_archive_is_a_seed_without_an_empty_transplant(monkeypatch
         level, source, stages, RandomSpliceConfig(rounds=1, iterations=2),
         completion_policy='checkpoint',
         saved_stage_frontiers={'462': [archive]}, progress=messages.append)
-    assert ('462', archive) in searched
-    assert any('zero-length section' in m for m in messages)
+    selected = [frames for name, frames in searched if name == '462']
+    assert archive not in selected
+    assert len(selected) == 2
+    assert selected[-1] != selected[0]
+    assert any('fastest archived section (0 frames)' in m for m in messages)
 
 
 def test_short_previous_checkpoint_does_not_crash_archived_section_graft(monkeypatch):
