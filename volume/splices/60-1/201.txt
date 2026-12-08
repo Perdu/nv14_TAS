@@ -7,6 +7,4 @@ objective = "earliest-arrival"
 target_region = "515:555,55:75"
 secondary_objective = "max-y"
 require-interaction = ["switch"]
-
-
-
+vy-window = "2:"
