@@ -379,9 +379,9 @@ class EndpointEvaluator:
                 source, simulate_enemies=bool(level.simulate_enemies))
         self.source_frames = tuple(source_frames)
         prefix_frame = min(prefix_frame, goal.target_frame + 1)
-        if goal.require_region is not None:
-            # An event inside the cached prefix must not vanish.
-            prefix_frame = min(prefix_frame, goal.require_region_frames[0])
+        # A required-region visit is cumulative. Record visits in the immutable
+        # prefix once below, instead of forcing every candidate to replay from
+        # the first allowed visit frame (normally frame zero).
         if goal.forbidden_drone_detections:
             # A forbidden detection anywhere in the interval must be observed.
             prefix_frame = min(prefix_frame, goal.no_drone_detection_frames[0])
@@ -395,7 +395,14 @@ class EndpointEvaluator:
             prefix_frame = min(prefix_frame, goal.arrival_start)
         if goal.velocity_frames is not None:
             prefix_frame = min(prefix_frame, goal.velocity_frames[0])
-        if prefix_frame > len(self.source_frames):
+        # Keep the caller's immutable-input boundary even if scanning an
+        # earlier required jump forces the *simulation* cache further back.
+        self._immutable_prefix_frame = prefix_frame
+        if goal.required_jumps:
+            # A requirement cannot be fulfilled before its first allowed tick;
+            # preserve later immutable physics but never skip a possible jump.
+            prefix_frame = min(prefix_frame, *(jump.frames[0] for jump in goal.required_jumps))
+        if self._immutable_prefix_frame > len(self.source_frames):
             raise ValueError("cached prefix lies outside source_frames")
         self.prefix_frame = prefix_frame
         self._multiple_jumps = bool(goal.required_jumps)
@@ -439,14 +446,64 @@ class EndpointEvaluator:
                         float(self._prefix.player_snapshot()["r"]) + APP_TILE_SCALE)
         self._native_plan = self._compile_native_plan()
         self._prefix_jump = None
-        if prefix_frame and not self._multiple_jumps:
-            if goal.require_jump_region is None:
+        self._prefix_region_visit: int | None = None
+        if prefix_frame:
+            if goal.require_region is not None:
+                # The native endpoint scanner does not report a region-visit
+                # history. Scan this immutable segment only ONCE per evaluator;
+                # a required visit may happen and end before the editable range.
+                for frame in range(prefix_frame):
+                    if self._prefix.player_snapshot()["dead"]:
+                        break
+                    step = self._prefix.step(self.source_frames[frame])
+                    if (goal.require_jump_region is not None and self._prefix_jump is None
+                            and self._qualifying_jump(frame, step["jumped"], step["jump_origin"])):
+                        self._prefix_jump = (frame, *step["jump_origin"])
+                    if (self._prefix_region_visit is None
+                            and self._visits_required_region(self._prefix, frame)):
+                        self._prefix_region_visit = frame
+            elif goal.require_jump_region is None or self._multiple_jumps:
                 self._prefix.step_many(self.source_frames[:prefix_frame], stop_on_dead=True, stop_on_complete=False)
             else:
                 # One native scan per evaluator, retaining route history in the cached prefix.
                 scan = self._native_plan.scan(self._prefix, self._source_key, prefix_frames=prefix_frame)
                 self._prefix, self._prefix_jump = scan[0], scan[-2]
         self._prefix_dead = bool(self._prefix.player_snapshot()["dead"])
+
+        # For fixed-tick, history-free objectives, many proposed mutations
+        # change only the end of the editable interval. Checkpoint the SOURCE
+        # state at a few intermediate frames and use the deepest one whose
+        # complete input prefix (including jump-trigger bits) still matches.
+        # No candidate state is ever reused for a different input prefix.
+        self._source_checkpoints: tuple[tuple[int, object], ...] = ()
+        if (0 < prefix_frame < goal.target_frame
+                and len(self.source_frames) > goal.target_frame
+                and not self._prefix_dead
+                and not goal.scans_frames
+                and goal.require_region is None
+                and goal.require_jump_region is None
+                and not goal.required_jumps
+                and not goal.required_drone_detections
+                and not goal.required_floorguard_detections
+                and not goal.forbidden_drone_detections):
+            span = goal.target_frame + 1 - prefix_frame
+            stride = max(16, (span + 11) // 12)  # at most 12 additional states
+            state = self._prefix.clone()
+            checkpoints = []
+            for next_frame in range(prefix_frame + stride, goal.target_frame + 1, stride):
+                state.step_many(self.source_frames[int(state.frame):next_frame],
+                                stop_on_dead=True, stop_on_complete=False)
+                if state.frame != next_frame or state.player_snapshot()["dead"]:
+                    break
+                checkpoints.append((next_frame, state.clone()))
+            self._source_checkpoints = tuple(checkpoints)
+
+    def _prefix_for_packed(self, key: bytes) -> object:
+        """Pick a complete, immutable native state, never just the player's XY."""
+        for frame, state in reversed(self._source_checkpoints):
+            if key[self.prefix_frame:frame] == self._source_key[self.prefix_frame:frame]:
+                return state
+        return self._prefix
 
     def _compile_native_plan(self) -> Any:
         kinds = {INTERACTION_GOLD: 0, INTERACTION_EXIT_SWITCH: 1,
@@ -759,7 +816,7 @@ class EndpointEvaluator:
         """Use the already validated population key without re-encoding inputs."""
         if self.goal.target_frame >= len(key):
             raise ValueError(f"target frame {self.goal.target_frame} is outside a {len(key)}-frame replay")
-        if key[:self.prefix_frame] != self._source_key[:self.prefix_frame]:
+        if key[:self._immutable_prefix_frame] != self._source_key[:self._immutable_prefix_frame]:
             raise ValueError("candidate changed the immutable cached prefix")
         if (self._reference_required or self.goal.require_region is not None
                 or self.goal.velocity_frames is not None):
@@ -767,7 +824,7 @@ class EndpointEvaluator:
             # tick. The native fixed-frame plan cannot choose that tick.
             return self.evaluate_reference(frames)
         state, events, eligible, terminal_frame, terminal_dead, jump_event, ambiguous, pre_position, detections, guards, forbidden = self._native_plan.scan(
-            self._prefix, key, jump_event=self._prefix_jump, with_pre_position=True,
+            self._prefix_for_packed(key), key, jump_event=self._prefix_jump, with_pre_position=True,
             with_drone_detection=True, with_floorguard_detection=True, with_no_drone_detection=True)
         if ambiguous:
             # libc hypot and Python math.hypot can differ in their final bit.
@@ -894,16 +951,16 @@ class EndpointEvaluator:
         Each requirement needs an actual qualifying jump; overlapping conditions
         may be satisfied by the same physical jump.
         """
-        state = self.level.initial_state()
+        state = self._prefix.clone()
         recorded: list[tuple[int, float, float] | None] = [None] * len(self.goal.required_jumps)
         detections: list[int | None] = [None] * len(self.goal.required_drone_detections)
         guards: list[int | None] = [None] * len(self.goal.required_floorguard_detections)
         forbidden: list[int | None] = [None] * len(self.goal.forbidden_drone_detections)
         previous = self._interaction_snapshot(state) if self.goal.interaction_target is not None else None
         best = None
-        visit_frame = None
-        dead = False
-        for frame in range(self.goal.target_frame + 1):
+        visit_frame = self._prefix_region_visit
+        dead = self._prefix_dead
+        for frame in range(int(state.frame), self.goal.target_frame + 1):
             if dead:
                 break
             before = self._drone_signals(state) if detections or forbidden else {}
@@ -975,7 +1032,7 @@ class EndpointEvaluator:
         frames = tuple(frames)
         if self.goal.target_frame >= len(frames):
             raise ValueError(f"target frame {self.goal.target_frame} is outside a {len(frames)}-frame replay")
-        if frames[:self.prefix_frame] != self.source_frames[:self.prefix_frame]:
+        if frames[:self._immutable_prefix_frame] != self.source_frames[:self._immutable_prefix_frame]:
             raise ValueError("candidate changed the immutable cached prefix")
         if self._multiple_jumps:
             return self._exact_exit_proximity(self._evaluate_multiple_jumps(frames), frames)
@@ -996,7 +1053,7 @@ class EndpointEvaluator:
         # can become true, false and true again. Binary search is unsound here.
         best = None
         jump_event = self._prefix_jump
-        visit_frame = None
+        visit_frame = self._prefix_region_visit
         detections: list[int | None] = [None] * len(self.goal.required_drone_detections)
         guards: list[int | None] = [None] * len(self.goal.required_floorguard_detections)
         forbidden: list[int | None] = [None] * len(self.goal.forbidden_drone_detections)
