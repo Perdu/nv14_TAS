@@ -171,3 +171,97 @@ def test_completed_run_compares_prior_completed_output(tmp_path, monkeypatch):
     assert not tracker.new_absolute_best((0, 10, 4.0))
     assert tracker.new_absolute_best((0, 10, 2.0))
     assert tracker.new_absolute_best((0, 9, 100.0))
+
+
+def test_completed_auto_recovers_saved_ltm_neutral_coast(tmp_path, monkeypatch, capsys):
+    """The raw LTM heuristic must not lose legitimate neutral pre-exit ticks."""
+    import io
+    import tarfile
+    from nv14_ltm import LtmMovie
+    from nv14_engine import InputFrame
+
+    output = tmp_path / '54-2.ltm'
+    inputs = b'|K20|\n|Kff53|\n|\n|\n|\n'
+    config = (b'[General]\nframe_count=5\nsavestate_frame_count=5\n'
+              b'framerate_num=10\nframerate_den=1\nlength_sec=0\nlength_nsec=500000000\n')
+    with tarfile.open(output, mode='w:gz') as archive:
+        for name, raw in (('inputs', inputs), ('config.ini', config)):
+            info = tarfile.TarInfo(name)
+            info.size = len(raw)
+            archive.addfile(info, io.BytesIO(raw))
+    movie = LtmMovie.load(output)
+    assert len(movie.replay_frames) == 1
+    assert len(movie.auto_completion_probe_frames()) == 3
+
+    source = SimpleNamespace(levels_file_path=None, level_id='54-2',
+                             combined=SimpleNamespace(level_string='same'))
+    monkeypatch.setattr(cli, '_load_source', lambda *args, **kwargs:
+                        SimpleNamespace(combined=SimpleNamespace(level_string='same'),
+                                        ltm_movie=movie))
+    calls = []
+
+    def verified(level, frames, **kwargs):
+        calls.append(len(frames))
+        if len(frames) != 2:
+            raise ValueError('not trimmed at completion')
+        return SimpleNamespace(valid=True, finish_tick=2,
+                               pre_finish_exit_distance=2.0)
+
+    monkeypatch.setattr(cli, 'verify_trimmed_replay', verified)
+    monkeypatch.setattr(cli, 'evaluate_replay_with_sentinel',
+                        lambda level, frames: SimpleNamespace(
+                            valid=True, finish_tick=2,
+                            final_gold_mask=0, gold_bonus_ticks=0))
+    tracker = cli._auto_saved_best_color_reference(
+        source, object(), output, None, objective='speedrun')
+    assert tracker.comparable
+    assert tracker.best_key == (0, 2, 2.0)
+    assert calls == [1, 2]
+    assert not tracker.new_absolute_best((0, 3, 0.0))
+    assert tracker.new_absolute_best((0, 2, 1.0))
+    assert 'cannot compare saved best' not in capsys.readouterr().out
+
+
+def test_incomplete_prior_auto_output_does_not_make_every_checkpoint_yellow(
+        tmp_path, monkeypatch, capsys):
+    """A dead or unfinished old WIP cannot be an absolute completed best."""
+    from nv14_engine import InputFrame
+    from nv14_replay import encode_complex_replay
+    output = tmp_path / '54-2.txt'
+    output.write_text(encode_complex_replay((InputFrame(right=True),)) + '\n')
+    source = SimpleNamespace(levels_file_path=None, level_id=None,
+                             combined=SimpleNamespace(level_string='same'))
+    monkeypatch.setattr(cli, 'verify_trimmed_replay',
+                        lambda *args, **kwargs: (_ for _ in ()).throw(
+                            ValueError('does not complete on sentinel')))
+    monkeypatch.setattr(cli, 'evaluate_replay_with_sentinel',
+                        lambda *args, **kwargs: SimpleNamespace(
+                            valid=False, finish_tick=None))
+    tracker = cli._auto_saved_best_color_reference(
+        source, object(), output, None, objective='speedrun')
+    assert tracker.comparable
+    assert tracker.best_key is None
+    assert tracker.new_absolute_best((0, 10, 4.0))
+    assert 'cannot compare saved best' not in capsys.readouterr().out
+
+
+def test_unverifiable_completed_saved_auto_output_stays_conservative(
+        tmp_path, monkeypatch, capsys):
+    from nv14_engine import InputFrame
+    from nv14_replay import encode_complex_replay
+    output = tmp_path / '54-2.txt'
+    output.write_text(encode_complex_replay((InputFrame(right=True),)) + '\n')
+    source = SimpleNamespace(levels_file_path=None, level_id=None,
+                             combined=SimpleNamespace(level_string='same'))
+    monkeypatch.setattr(cli, 'verify_trimmed_replay',
+                        lambda *args, **kwargs: (_ for _ in ()).throw(
+                            ValueError('completion not reproducible after trim')))
+    monkeypatch.setattr(cli, 'evaluate_replay_with_sentinel',
+                        lambda *args, **kwargs: SimpleNamespace(
+                            valid=True, finish_tick=1,
+                            final_gold_mask=0, gold_bonus_ticks=0))
+    tracker = cli._auto_saved_best_color_reference(
+        source, object(), output, None, objective='speedrun')
+    assert not tracker.comparable
+    assert not tracker.new_absolute_best((0, 9, 0.0))
+    assert 'cannot compare saved best' in capsys.readouterr().out

@@ -156,9 +156,10 @@ def _print_check_line(message: str, *, feasible: bool, color: bool,
 class _AutoSavedBestColor:
     """Track the best *saved* comparable result, not just this search's input.
 
-    A missing prior file is fine. An unreadable or unverifiable prior file is
-    not: in that case we must not claim an absolute best based on incomplete
-    evidence. Only the display changes; checkpoint writing stays untouched.
+    A missing prior file or one that demonstrably never completed cannot
+    define a completed-run record. A corrupt file, or a completion that cannot
+    be reproduced after canonicalisation, leaves the absolute comparison
+    unknown. Only display changes; checkpoint writing stays untouched.
     """
 
     def __init__(self, best_key: tuple | None, *, comparable: bool = True):
@@ -235,9 +236,38 @@ def _auto_saved_best_color_reference(
                     continue
                 key = result.objective_key
             else:
-                result = verify_trimmed_replay(level, frames)
+                canonical = frames
+                # A raw LTM cannot encode N's exact completion boundary. Its
+                # importer removes every final neutral N-input row, including
+                # legitimate coasting frames *before* the exit. A saved best
+                # may therefore be completed even when the inferred replay
+                # body fails strict trimmed-replay verification. Recover the
+                # recorded neutral tail before judging that record.
+                try:
+                    result = verify_trimmed_replay(level, frames)
+                except ValueError:
+                    probe = (tuple(editable_frames(
+                        saved.ltm_movie.auto_completion_probe_frames()))
+                        if path.suffix.lower() == ".ltm" else frames)
+                    observed = evaluate_replay_with_sentinel(level, probe)
+                    if not observed.valid or observed.finish_tick is None:
+                        # An incomplete/dead checkpoint is not a completed
+                        # saved best and cannot veto future green successes.
+                        print(f"[{display_context}:checkpoint] saved replay {path} "
+                              "does not complete; ignoring as a completed-best "
+                              "reference", flush=True)
+                        continue
+                    canonical = probe[:observed.finish_tick]
+                    result = verify_trimmed_replay(
+                        level, canonical,
+                        expected_finish_tick=observed.finish_tick,
+                        expected_gold_mask=observed.final_gold_mask,
+                        expected_gold_bonus_ticks=observed.gold_bonus_ticks,
+                    )
+                if not result.valid:
+                    continue
                 key = auto_candidate_outcome_key(
-                    AutoCandidate((*frames, InputFrame()), result, "saved"), objective)
+                    AutoCandidate((*canonical, InputFrame()), result, "saved"), objective)
             if best_key is None or key < best_key:
                 best_key = key
         except (OSError, ValueError, RuntimeError, LtmError) as exc:
@@ -7296,7 +7326,7 @@ def main() -> None:
                     decode_complex_replay(checkpoint_replay).frames
                 )
                 try:
-                    verify_trimmed_replay(
+                    packed_verification = verify_trimmed_replay(
                         level,
                         packed_frames,
                         expected_finish_tick=candidate.finish_tick,
@@ -7315,18 +7345,28 @@ def main() -> None:
                 )
                 checkpoint_count += 1
                 edge_distance = pre_finish_exit_edge_distance(
-                    level, candidate.evaluation
+                    level, packed_verification
                 )
                 distance = (
                     f" (distance to exit {edge_distance:.2f})"
                     if edge_distance is not None
                     else ""
                 )
-                absolute = full_run_best_color.new_absolute_best(
-                    auto_candidate_outcome_key(candidate, auto_config.objective))
+                # Compare the exact verified, serialized checkpoint with
+                # saved records, not the pre-serialization worker evaluation.
+                saved_key = auto_candidate_outcome_key(
+                    AutoCandidate((*packed_frames, InputFrame()),
+                                  packed_verification, "verified checkpoint"),
+                    auto_config.objective,
+                )
+                absolute = full_run_best_color.new_absolute_best(saved_key)
                 report_best = _print_best_line if absolute else _print_temporary_line
-                status_suffix = ("; new absolute best" if absolute
-                                 else "; improves input only")
+                if absolute:
+                    status_suffix = "; new absolute best"
+                elif not full_run_best_color.comparable:
+                    status_suffix = "; absolute best unknown (saved reference unverifiable)"
+                else:
+                    status_suffix = "; improves input only"
                 if auto_config.objective == AUTO_OBJECTIVE_HIGHSCORE:
                     report_best(
                         f"[{auto_system_time()}] "
