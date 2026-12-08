@@ -690,8 +690,9 @@ def optimise_user_splices(
         if not (0 <= stage.start <= stage.end <= stage.goal.target_frame < len(current)):
             raise ValueError(f"invalid range/target-frame for splice {stage.name!r}")
     rng = random.Random(config.seed)
-    # Cache the two possible physics worlds. Stage feasibility and search use
-    # the world selected by that named splice, even when its neighbors differ.
+    # Cache the two possible physics worlds. Stage search uses the world
+    # selected by that named splice; published checkpoint scoring uses the
+    # full-run world regardless of stage-local enemy settings.
     worlds = {level.simulate_enemies: level}
     for stage in stages:
         enabled = level.simulate_enemies if stage.simulate_enemies is None else stage.simulate_enemies
@@ -702,15 +703,25 @@ def optimise_user_splices(
                 level.source_level_string, simulate_enemies=enabled)
     stage_levels = tuple(worlds[level.simulate_enemies if s.simulate_enemies is None
                                 else s.simulate_enemies] for s in stages)
+    # Stage backends may turn enemies off to search their editable window, but
+    # the saved movie is a *whole replay*, starting at input frame zero.  An
+    # enemy in an earlier window can kill it before a later enemy-free stage.
+    # Never rank, archive, save, or merge a checkpoint in a different physics
+    # world from the one used to verify the final run.  In particular, do not
+    # treat an enemy-free endpoint score as a full-run gain.
+    #
+    # Backend proposals still use stage_levels below; only the coordinator's
+    # acceptance/scoring endpoints must use the authoritative full-run level.
     original_endpoints = tuple(
-        _SpliceScoringEndpoint(EndpointEvaluator(stage_level, stage.goal),
+        _SpliceScoringEndpoint(EndpointEvaluator(level, stage.goal),
                                stage.goal.target_frame)
-        for stage_level, stage in zip(stage_levels, stages))
+        for stage in stages)
     reporting_workspace = _materialise_splice_tail(
         reporting_input, max(s.goal.target_frame for s in stages))
-    # Feasibility is local to each named stage. A later route can bypass a
-    # previous helper region without losing a valid new checkpoint. Real game
-    # controls are checked by the canonical replay / control-preservation gate.
+    # A named goal is checked independently (earlier helper goals are not
+    # binding), but every saved checkpoint must reach *its own* goal in the
+    # final-run physics world.  Only the proposal search may use stage-local
+    # enemy settings; this gate also protects archives and merge seeds.
     def stage_feasible(frames, index: int) -> bool:
         return original_endpoints[index].evaluate(frames).feasible
 
@@ -1278,8 +1289,10 @@ def optimise_user_splices(
     if progress and not (summary_only or merge_only):
         for i, stage in enumerate(stages):
             progress(f"[auto:user-splice:physics] {stage.name!r}: "
-                     f"simulate-enemies={str(stage_levels[i].simulate_enemies).lower()} "
-                     "(Auto, Local, and stage verification)")
+                     f"search simulate-enemies={str(stage_levels[i].simulate_enemies).lower()} "
+                     f"(Auto/Local); checkpoint and merge verification "
+                     f"simulate-enemies={str(level.simulate_enemies).lower()} "
+                     "(full-run physics)")
         if len(current) > len(source):
             progress(f"[auto:user-splice] appended {len(current) - len(source)} "
                      f"neutral search frame(s) through frame {len(current) - 1}; "
