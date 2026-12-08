@@ -578,6 +578,8 @@ def optimise_user_splices(
     backend_checkpoint_path: Callable[[str, str], str] | None = None,
     resume_outer_round: int = 0,
     save_outer_round: Callable[[int | None], None] | None = None,
+    between_rounds: Callable[[int, tuple[InputFrame, ...] | None],
+                             Sequence[InputFrame] | None] | None = None,
 ) -> UserSpliceResult:
     """Optimise named goals in order, retaining diverse feasible continuations.
 
@@ -3191,9 +3193,50 @@ def optimise_user_splices(
                      + (f"; unmet checkpoints: {', '.join(unfulfilled)}"
                         if unfulfilled else ""))
         report_checkpoint_summary(f"after round {round_no+1}")
+        stopping = bool(config.stagnation_rounds and stagnant >= config.stagnation_rounds)
+        # A complete outer round is not committed until its inter-round Auto
+        # pass finishes. Interrupted Auto must not cause the next start to skip
+        # this round's global search.
+        if (between_rounds is not None and not stopping and
+                (config.rounds == 0 or round_no + 1 < config.rounds)):
+            candidate = between_rounds(round_no + 1,
+                best_output if require_complete and best_rank is not None else None)
+            if candidate is not None:
+                candidate = tuple(editable_frames(candidate))
+                verified = evaluate_replay_with_sentinel(level, candidate)
+                if (verified.valid and verified.finish_tick == len(candidate)):
+                    try:
+                        verify_trimmed_replay(level, candidate)
+                    except ValueError:
+                        pass
+                    else:
+                        # Promote Auto's completed winner into the next splice
+                        # round, not just into the on-disk best result.
+                        old_completion_policy = require_complete
+                        require_complete = True
+                        result_rank = final_rank(_materialise_splice_tail(
+                            candidate, len(current) - 1))
+                        if result_rank is None:
+                            # For example, a source-control requirement can
+                            # reject a physically completed Auto candidate.
+                            # It must not change the campaign ranking policy.
+                            require_complete = old_completion_policy
+                        else:
+                            if not old_completion_policy:
+                                previous = final_rank(_materialise_splice_tail(
+                                    best_output, len(current) - 1))
+                                best_rank = previous[0] if previous is not None else None
+                            if best_rank is None or result_rank[0] < best_rank:
+                                best_rank, best_output = result_rank
+                                current = _materialise_splice_tail(candidate, len(current)-1)
+                                propagation_seed = current
+                                improvements += 1
+                                stagnant = 0  # Global Auto also improved the completed run.
+                                promote_completed_checkpoints(best_output,
+                                                              origin="inter-round Auto")
         if save_outer_round is not None:
             save_outer_round(round_no + 1)
-        if config.stagnation_rounds and stagnant >= config.stagnation_rounds:
+        if stopping:
             break
     if save_outer_round is not None:
         save_outer_round(None)

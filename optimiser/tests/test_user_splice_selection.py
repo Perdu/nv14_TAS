@@ -236,7 +236,8 @@ def test_start_first_round_only_in_multi_splicer_toml(tmp_path, monkeypatch):
                         (called.append(stage.name) or ((), 0, 1)))
     monkeypatch.setattr(sys, 'argv', ['optimize_replay.py', 'auto', str(source_file),
         '--config', str(config), '--auto-splice-directory', str(directory),
-        '--output', str(tmp_path / 'optim.txt'), '--workers', '1'])
+        '--output', str(tmp_path / 'optim.txt'), '--workers', '1',
+        '--no-final-auto'])
     main()
     assert called == ['408', 'end', '203', '408', 'end']
 

@@ -6,9 +6,18 @@ import sys
 import pytest
 
 import nv14_user_splice as us
+import nv14_cli as cli
 from nv14_cli import (main, parse_arguments, _expand_named_splice_alt_route,
                      _start_selects_alternate_route)
 from tests.test_user_splice_list_summary import _setup
+
+
+@pytest.fixture(autouse=True)
+def _skip_unrelated_whole_run_auto(monkeypatch):
+    # This module tests route selection and branch merges, not the global Auto
+    # campaign. Dedicated inter/final-round tests exercise that campaign.
+    monkeypatch.setattr(cli, '_run_inter_round_multisplicer_auto',
+                        lambda *_args, **_kwargs: None)
 
 
 def _make_routes(tmp_path):
@@ -182,7 +191,7 @@ def test_two_rounds_finish_both_routes_and_suffix_before_repeating(
 
     monkeypatch.setattr(us, 'optimise_user_splices', fake_search)
     monkeypatch.setattr(sys, 'argv', argv + [
-        '--splice-config', str(routes), '--auto-runs', '2',
+        '--splice-config', str(routes), '--auto-runs', '2', '--no-inter-round-auto',
         '--splice-merge-bests'])
     main()
     phases = [call for call in calls if not call[-1]]
@@ -219,7 +228,7 @@ def test_interleaved_resume_after_complete_round_retries_only_remaining_round(
         return us.UserSpliceResult(tuple(frames), 0, 0, 0)
 
     monkeypatch.setattr(us, 'optimise_user_splices', fake_search)
-    monkeypatch.setattr(sys, 'argv', argv + ['--auto-runs', '2'])
+    monkeypatch.setattr(sys, 'argv', argv + ['--auto-runs', '2', '--no-inter-round-auto'])
     with pytest.raises(SystemExit) as interrupted:
         main()
     assert interrupted.value.code == 130
@@ -260,7 +269,7 @@ def test_native_search_round_two_starts_after_alternate_rejoin(
     """Use the real stage search to check the round index and route order."""
     _level, _source, _output, argv = _make_routes(tmp_path)
     monkeypatch.setattr(sys, 'argv', argv + [
-        '--auto-runs', '2', '--auto-splice-search', 'local',
+        '--auto-runs', '2', '--no-inter-round-auto', '--auto-splice-search', 'local',
         '--auto-splice-iterations', '4'])
     main()
     messages = capsys.readouterr().out
@@ -1042,7 +1051,7 @@ def test_stop_at_splice_before_rejoin_keeps_outer_rounds_and_merge(
 
     monkeypatch.setattr(us, 'optimise_user_splices', fake_search)
     monkeypatch.setattr(sys, 'argv', argv + [
-        '--splice-config', str(routes), '--auto-runs', '2',
+        '--splice-config', str(routes), '--auto-runs', '2', '--no-inter-round-auto',
         '--stop-at-splice', '239', '--splice-merge-bests'])
     main()
     assert calls == [
@@ -1075,7 +1084,7 @@ def test_stop_at_rejoin_searches_both_routes_but_not_suffix(
 
     monkeypatch.setattr(us, 'optimise_user_splices', fake_search)
     monkeypatch.setattr(sys, 'argv', argv + [
-        '--splice-config', str(routes), '--auto-runs', '2',
+        '--splice-config', str(routes), '--auto-runs', '2', '--no-inter-round-auto',
         '--stop-at-splice', '250'])
     main()
     assert calls == [('230',), ('239',), ('240',), ('250',), ('250',)] * 2
@@ -1117,7 +1126,7 @@ def test_stop_at_alt_only_selects_alt_branch_and_validates_missing_stop(
 
     monkeypatch.setattr(us, 'optimise_user_splices', fake_search)
     monkeypatch.setattr(sys, 'argv', argv + [
-        '--auto-runs', '2', '--stop-at-splice', '240'])
+        '--auto-runs', '2', '--no-inter-round-auto', '--stop-at-splice', '240'])
     main()
     assert calls == [(('230', '240', 'end'), '240')]
     monkeypatch.setattr(sys, 'argv', argv + [
@@ -1166,7 +1175,7 @@ def test_stop_at_alternate_only_uses_configured_ltm_branch(tmp_path, monkeypatch
         return us.UserSpliceResult(tuple(frames), 0, 0, 0)
 
     monkeypatch.setattr(us, 'optimise_user_splices', fake_search)
-    monkeypatch.setattr(sys, 'argv', argv + ['--auto-runs', '2',
+    monkeypatch.setattr(sys, 'argv', argv + ['--auto-runs', '2', '--no-inter-round-auto',
                                            '--stop-at-splice', '240'])
     main()
     assert seen == [(('230', '240', 'end'), True, '240')]
@@ -1183,7 +1192,7 @@ def test_start_first_round_only_after_rejoin_restores_full_alternate_route(
         return us.UserSpliceResult(tuple(frames), 0, 0, 0)
 
     monkeypatch.setattr(us, 'optimise_user_splices', fake_search)
-    monkeypatch.setattr(sys, 'argv', argv + ['--auto-runs', '2',
+    monkeypatch.setattr(sys, 'argv', argv + ['--auto-runs', '2', '--no-inter-round-auto',
         '--start-at-splice', 'end', '--start-at-splice-first-round-only'])
     main()
     assert calls == [(('end',), 0), (('230',), 1), (('240',), 1),
@@ -1206,7 +1215,7 @@ def test_start_first_round_only_alternate_resume_restores_full_route(
         return us.UserSpliceResult(tuple(frames), 0, 0, 0)
 
     monkeypatch.setattr(us, 'optimise_user_splices', fake_search)
-    monkeypatch.setattr(sys, 'argv', argv + ['--auto-runs', '2',
+    monkeypatch.setattr(sys, 'argv', argv + ['--auto-runs', '2', '--no-inter-round-auto',
         '--start-at-splice', 'end', '--start-at-splice-first-round-only'])
     with pytest.raises(SystemExit) as stopped:
         main()

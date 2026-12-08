@@ -2197,6 +2197,8 @@ def _load_config_defaults(
             "merge_only": "auto_splice_merge_only",
             "merge_bests": "auto_splice_merge_bests",
         "skip_startup_merge": "auto_splice_skip_startup_merge",
+        "no_inter_round_auto": "auto_splice_no_inter_round_auto",
+        "no_final_auto": "auto_splice_no_inter_round_auto",
         "merge_verbose": "auto_splice_merge_verbose",
         "merge_repair_only": "auto_splice_merge_repair_only",
         "merge_repair_at_end": "auto_splice_merge_repair_at_end",
@@ -2340,7 +2342,7 @@ _AUTO_RANDOM_SPLICE_OPTIONS = frozenset({
     "auto_splice_use_current_run",
     "auto_splice_start", "auto_splice_start_first_round_only",
     "auto_splice_stop", "auto_splice_from_best",
-    "auto_splice_single",
+    "auto_splice_single", "auto_splice_no_inter_round_auto",
 })
 
 
@@ -3268,6 +3270,11 @@ def build_parser() -> argparse.ArgumentParser:
                          action="store_true", default=False,
                          help="skip the initial saved-splice merge before search; "
                               "keep checkpoint loading and the final merge enabled")
+    command.add_argument("--no-inter-round-auto", "--no-final-auto",
+                         dest="auto_splice_no_inter_round_auto",
+                         modes=auto_modes, action="store_true", default=False,
+                         help="named multi-splicer: omit whole-run Auto between rounds "
+                              "and after the final merge (5 stagnant Auto rounds per pass)")
     command.add_argument("--splice-merge-verbose", dest="auto_splice_merge_verbose",
                          modes=auto_modes, action="store_true",
                          help="log every merge pairing/rejection (default: compact progress and saved gains)")
@@ -5087,6 +5094,178 @@ def _check_input_splices(level: Level, frames: Sequence[InputFrame],
     return feasible == checked
 
 
+def _inter_round_multisplicer_auto_enabled(args: argparse.Namespace) -> bool:
+    """Only complete named-route searches get whole-level Auto passes."""
+    return not (args.auto_ls_splice or args.auto_splice_merge_only
+                or args.auto_splice_merge_repair_only
+                or args.auto_splice_single is not None
+                or args.auto_splice_stop is not None
+                or args.auto_splice_no_inter_round_auto)
+
+
+def _run_inter_round_multisplicer_auto(
+    level: Level, candidates: Sequence[Sequence[InputFrame] | None],
+    *, args: argparse.Namespace, source: _LoadedSource,
+    output_path: Path, replay_output_path: Path | None,
+    level_identifier: str, color: bool, round_number: int,
+    final_pass: bool = False,
+) -> tuple[InputFrame, ...] | None:
+    """Polish the best *verified completed* replay between or after splice rounds.
+
+    This is deliberately separate from stage endpoint scoring. In particular,
+    an enemy-disabled stage checkpoint is not a suitable Auto starting replay.
+    Only publish a strictly better, reverified serialized full-run result.
+    """
+    def message(detail: str) -> str:
+        tag = "final-auto" if final_pass else "inter-round-auto"
+        return _timestamped_line(f"[auto:user-splice:{tag}] {detail}",
+                                 level_identifier=level_identifier)
+
+    # Another stage or a previous round may have saved a completed winner.
+    # Always inspect the exact saved replay as well as the in-memory seed.
+    options = list(candidates)
+    if output_path.is_file():
+        try:
+            saved = _load_source(
+                output_path, levels_file_path=source.levels_file_path,
+                explicit_level_id=source.level_id, ltm_postroll=None,
+                probe_ltm_neutral_tail=False)
+            if saved.combined.level_string != source.combined.level_string:
+                raise ValueError("saved output belongs to a different level")
+            if saved.ltm_movie is not None:
+                # Preserve neutral coasting ticks through completion, as in
+                # the standalone Auto saved-best reference reader.
+                options.append(_probe_auto_ltm_completion_tail(
+                    level, saved.ltm_movie))
+            else:
+                options.append(decode_complex_replay(
+                    saved.combined.replay_string).frames)
+        except (OSError, LtmError, ValueError, RuntimeError) as exc:
+            print(message(f"ignoring unusable saved output: {exc}"), flush=True)
+
+    best = None
+    best_key = None
+    for candidate in options:
+        if candidate is None:
+            continue
+        body = tuple(editable_frames(candidate))
+        # Allow an old workspace to contain trailing frames after its finish,
+        # but never invent completion where the full-physics trace cannot.
+        try:
+            evaluation = evaluate_replay_with_sentinel(level, body)
+            if not evaluation.valid or evaluation.finish_tick is None:
+                continue
+            body = body[:evaluation.finish_tick]
+            checked = verify_trimmed_replay(level, body)
+        except (RuntimeError, ValueError):
+            continue
+        key = auto_candidate_outcome_key(
+            AutoCandidate((*body, InputFrame()), checked, "inter-round-auto seed"),
+            AUTO_OBJECTIVE_SPEEDRUN)
+        if best_key is None or key < best_key:
+            best, best_key = body, key
+    if best is None:
+        print(message("skipped: no verified completed replay under full physics"),
+              flush=True)
+        return None
+
+    # Keep the whole-run search independent from a splice's editable window,
+    # goal, and enemy override. Use standalone Auto settings, not endpoint Auto.
+    tolerance = args.auto_position_tolerance
+    velocity_tolerance = args.auto_velocity_tolerance
+    if args.auto_match_tolerance is not None:
+        tolerance = math.sqrt(args.auto_match_tolerance)
+        velocity_tolerance = tolerance / 2.0
+    seed = (int.from_bytes(os.urandom(8), "big") if args.seed == "random"
+            else 0 if args.seed is None else int(args.seed))
+    config = AutoConfig(
+        iterations=args.iterations, beam_width=args.beam,
+        max_retime=args.max_retime, seed=seed,
+        repair_window=args.auto_repair_window,
+        repair_lookback=args.auto_repair_lookback,
+        repair_lookahead=args.auto_lookahead,
+        max_alignment=args.auto_max_alignment,
+        deterministic_phase=args.auto_deterministic,
+        repair_local_limit=args.auto_repair_local_steps,
+        repair_beam_width=args.auto_repair_beam_width,
+        repair_cache_entries=args.auto_repair_cache_entries,
+        repair_adaptive_windows=args.auto_adaptive_repair_windows,
+        repair_search_order=args.auto_repair_search_order,
+        frame_ahead_repair_multiplier=args.auto_frame_ahead_repair_multiplier,
+        repair_campaign_local_limit=args.auto_campaign_local_steps,
+        beam_repair_revisit_limit=args.auto_beam_repair_revisit_limit,
+        splice_repair_revisit_limit=args.auto_splice_repair_revisit_limit,
+        splice_plans_per_pair=args.auto_splice_plans_per_pair,
+        auxiliary_beam_seeds=args.auto_auxiliary_beam_seeds,
+        range_start=0, range_end=None,
+        cheap_pulse_limit=args.auto_cheap_pulses,
+        all_input_repair=args.auto_all_input_repair,
+        alignment_position_tolerance=tolerance,
+        alignment_velocity_tolerance=velocity_tolerance,
+        objective=AUTO_OBJECTIVE_SPEEDRUN,
+    )
+    if config.iterations == 0:
+        print(message("skipped: Auto has zero proposal iterations"), flush=True)
+        return best
+    timing = ("after final merge" if final_pass else
+              f"between rounds {round_number} and {round_number + 1}")
+    print(message(f"{timing}: starting whole-run Auto from verified "
+                  f"{len(best)}-frame completion; 5 stagnant rounds; "
+                  f"no fixed round cap; workers {args.workers or 'auto'}"), flush=True)
+    published = 0
+    winner = best
+
+    def publish(candidate: AutoCandidate) -> None:
+        nonlocal best_key, published, winner
+        # Verify the exact text that _write_result will serialize. Keep saved
+        # stage/checkpoint files unaffected by this inter-round search.
+        packed = tuple(editable_frames(decode_complex_replay(
+            encode_complex_replay(candidate.frames)).frames))
+        try:
+            checked = verify_trimmed_replay(
+                level, packed, expected_finish_tick=candidate.finish_tick,
+                expected_gold_mask=candidate.evaluation.final_gold_mask,
+                expected_gold_bonus_ticks=candidate.evaluation.gold_bonus_ticks)
+        except ValueError as exc:
+            print(message(f"discarded unverifiable Auto candidate: {exc}"),
+                  flush=True)
+            return
+        key = auto_candidate_outcome_key(
+            AutoCandidate((*packed, InputFrame()), checked, "verified inter-round-auto"),
+            AUTO_OBJECTIVE_SPEEDRUN)
+        if key >= best_key:
+            return
+        _write_result(source, output_path, replay_output_path,
+                      encode_complex_replay(packed))
+        best_key = key
+        published += 1
+        winner = packed
+        _print_best_line(message(f"new verified absolute best: "
+                                 f"{len(packed)} frames; saved"), color=color)
+
+    def progress(update: AutoProgress) -> None:
+        if update.phase == "baseline":
+            return
+        print(message(f"{update.phase}: {update.message}"), flush=True)
+
+    campaign = optimise_autonomous_campaign(
+        level, best, config, workers=args.workers,
+        runs=0, stagnation_runs=5, progress=progress,
+        best_callback=publish, status=lambda line: print(message(line), flush=True),
+        level_identifier=level_identifier)
+    # A normally returned campaign can have a final leader not reported by its
+    # callback (e.g. at the last round boundary); apply the same save gate.
+    publish(campaign.result.best)
+    print(message(f"{'interrupted' if campaign.interrupted else 'complete'}: "
+                  f"{campaign.completed_runs} Auto round(s), "
+                  f"{published} verified absolute improvement(s) saved"), flush=True)
+    if campaign.interrupted:
+        # Keep the outer round uncommitted: resume retries its last splice
+        # round and the interrupted global pass, never skipping Auto.
+        raise KeyboardInterrupt
+    return winner
+
+
 def main() -> None:
     args = parse_arguments()
     if args.mode == "dump-player":
@@ -6269,6 +6448,46 @@ def main() -> None:
 
                         initial_input = tuple(editable_frames(replay.frames))
 
+                        def polish_between_route_rounds(outer_round):
+                            nonlocal phase_improvements, stagnant_route_rounds
+                            if (not _inter_round_multisplicer_auto_enabled(args) or
+                                    outer_round + 1 >= splice_config.rounds):
+                                return
+                            previous = completed_best[0]
+                            polished = _run_inter_round_multisplicer_auto(
+                                level, (previous, saved_final_frames, replay.frames),
+                                args=args, source=source, output_path=output_path,
+                                replay_output_path=replay_output_path,
+                                level_identifier=run_level_label,
+                                color=common_config.color, round_number=outer_round + 1)
+                            if polished is None:
+                                return
+
+                            def completed_key(frames):
+                                if frames is None:
+                                    return None
+                                frames = tuple(editable_frames(frames))
+                                checked = evaluate_replay_with_sentinel(level, frames)
+                                if not checked.valid or checked.finish_tick != len(frames):
+                                    return None
+                                try:
+                                    checked = verify_trimmed_replay(level, frames)
+                                except ValueError:
+                                    return None
+                                return auto_candidate_outcome_key(
+                                    AutoCandidate((*frames, InputFrame()), checked,
+                                                  "inter-round route best"),
+                                    AUTO_OBJECTIVE_SPEEDRUN)
+
+                            previous_key = completed_key(previous)
+                            polished_key = completed_key(polished)
+                            if (polished_key is not None and
+                                    (previous_key is None or polished_key < previous_key)):
+                                completed_best[0] = polished
+                                phase_improvements += 1
+                                stagnant_route_rounds = 0
+
+
                         def merge_all_saved_stages(phase, *, repair=False):
                             nonlocal phase_attempts, phase_evaluations, phase_improvements
                             checkpoint_suffix_source[0] = original_checkpoint_inputs
@@ -6356,10 +6575,13 @@ def main() -> None:
                                 run_route_phase('through-stop', before_rejoin, initial_input)
                                 # Even with a truncated stage search, a full
                                 # outer round is completed and committed here.
-                                persist_outer_round(outer_round + 1)
                                 stagnant_route_rounds = (stagnant_route_rounds + 1
                                                          if phase_improvements == gains_before_round
                                                          else 0)
+                                if not (splice_config.stagnation_rounds and
+                                        stagnant_route_rounds >= splice_config.stagnation_rounds):
+                                    polish_between_route_rounds(outer_round)
+                                persist_outer_round(outer_round + 1)
                                 if (splice_config.stagnation_rounds and stagnant_route_rounds >=
                                         splice_config.stagnation_rounds):
                                     print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice:route] "
@@ -6592,18 +6814,31 @@ def main() -> None:
                             # Commit only after every phase in the round has
                             # finished. An interruption retries the incomplete
                             # round instead of silently skipping later stages.
-                            persist_outer_round(outer_round + 1)
                             stagnant_route_rounds = (stagnant_route_rounds + 1
                                                      if phase_improvements == gains_before_round
                                                      else 0)
-                            if (splice_config.stagnation_rounds and stagnant_route_rounds >=
-                                    splice_config.stagnation_rounds):
+                            stopping_route = (splice_config.stagnation_rounds and
+                                              stagnant_route_rounds >= splice_config.stagnation_rounds)
+                            if not stopping_route:
+                                polish_between_route_rounds(outer_round)
+                            persist_outer_round(outer_round + 1)
+                            if stopping_route:
                                 print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice:route] "
                                       f"stopping after {stagnant_route_rounds} stagnant "
                                       "complete route round(s)", flush=True)
                                 break
                         if args.auto_splice_merge_bests or repair_at_end or retime_gains:
                             merge_all_saved_stages('final', repair=repair_at_end)
+                        # The final full-run pass must see the final merge winner,
+                        # not just the last route phase's stage-local best.
+                        if _inter_round_multisplicer_auto_enabled(args):
+                            _run_inter_round_multisplicer_auto(
+                                level, (completed_best[0], saved_final_frames, replay.frames),
+                                args=args, source=source, output_path=output_path,
+                                replay_output_path=replay_output_path,
+                                level_identifier=run_level_label,
+                                color=common_config.color,
+                                round_number=splice_config.rounds, final_pass=True)
                         print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice] {phase_attempts} stage searches; "
                               f"{phase_evaluations} evaluations; "
                               f"{phase_improvements} verified improvements")
@@ -6655,6 +6890,14 @@ def main() -> None:
                     backend_checkpoint_path=backend_round_path,
                     resume_outer_round=(0 if args.auto_ls_splice else completed_passes),
                     save_outer_round=(None if args.auto_ls_splice or merge_only else persist_outer_round),
+                    between_rounds=(
+                        (lambda completed_round, frames: _run_inter_round_multisplicer_auto(
+                            level, (frames, saved_final_frames, replay.frames),
+                            args=args, source=source, output_path=output_path,
+                            replay_output_path=replay_output_path,
+                            level_identifier=run_level_label,
+                            color=common_config.color, round_number=completed_round))
+                        if _inter_round_multisplicer_auto_enabled(args) else None),
                     progress=lambda message: _print_user_splice_progress(
                         message, color=common_config.color,
                         level_identifier=(source.level_id or common_config.input_path.stem)),
@@ -6791,6 +7034,17 @@ def main() -> None:
                     )
                 if args.auto_ls_splice or merge_only:
                     return
+                # optimise_user_splices has already completed its final merge;
+                # any separate alternate-route search/merge above is also done.
+                # The helper reloads saved output to prefer a merge winner
+                # over the final stage search's possibly stale return value.
+                if _inter_round_multisplicer_auto_enabled(args):
+                    _run_inter_round_multisplicer_auto(
+                        level, (result.frames, saved_final_frames, replay.frames),
+                        args=args, source=source, output_path=output_path,
+                        replay_output_path=replay_output_path,
+                        level_identifier=run_level_label, color=common_config.color,
+                        round_number=splice_config.rounds, final_pass=True)
                 if not result.improvements:
                     print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice] no verified improvement; existing output retained")
                 print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice] {result.attempts} stage searches; "
