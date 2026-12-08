@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 import shlex
 import signal
@@ -11,7 +12,7 @@ import time
 
 import pytest
 
-from optimiser_queue import Progress, Queue, progress_from_log, resume_command
+from optimiser_queue import Progress, Queue, _tas_arguments, progress_from_log, resume_command
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "optimiser_queue.py"
@@ -24,6 +25,39 @@ def _progress(*lines):
     return p
 
 
+@pytest.mark.parametrize("line", [
+    "m 78-4 --auto-runs 2 --cycles 20",
+    "78-4 multi --auto-runs 2",
+    "78-4 765 --cycles 20",  # implicit Hybrid
+    "78-4 l", "l 78-4", "a 78-4", "h 78-4 end", "c 78-4",
+    "loop 78-4 79-1", "multi 78-4 --start-at-splice 765 -u",
+])
+def test_queue_entries_are_only_tas_arguments(line):
+    assert _tas_arguments(line) == shlex.split(line)
+
+
+@pytest.mark.parametrize("line", [
+    "python3 tas.py multi 78-4",
+    "python tas.py 78-4 m",
+    "./tas.py 78-4 m",
+    "bash -c 'echo unsafe'",
+    "sh -c 'echo unsafe'",
+    "/bin/true",
+    "echo 78-4 m",
+    "m 78-4; echo unsafe",
+    "78-4 m && echo unsafe",
+    "78-4 m | cat",
+    "78-4 m $(touch unsafe)",
+    "78-4 m `touch unsafe`",
+    "78-4 m > output.log",
+    "78-4 m 'unterminated",
+    "",
+])
+def test_reject_other_programs_and_shell_syntax(line):
+    with pytest.raises(ValueError):
+        _tas_arguments(line)
+
+
 @pytest.mark.parametrize("round_no,total,splice,wanted", [
     (1, 2, "456", ["--auto-runs", "2", "--start-at-splice", "456",
                    "--start-at-splice-first-round-only"]),
@@ -34,11 +68,11 @@ def _progress(*lines):
                      "--start-at-splice-first-round-only"]),
 ])
 def test_requeue_remaining_rounds(round_no, total, splice, wanted):
-    original = "python3 tas.py multi 32-1 --auto-runs=4 --splice-start 100 -u --cycles 20"
+    original = "32-1 m --auto-runs=4 --splice-start 100 -u --cycles 20"
     progress = _progress(f"[21:24:08] 32-1 [auto:user-splice] round {round_no}/{total or '∞'} "
                          f"stage 4/15 '{splice}' seed 1/4 [current input run]")
     argv = shlex.split(resume_command(original, progress))
-    assert argv[:4] == ["python3", "tas.py", "multi", "32-1"]
+    assert argv[:2] == ["32-1", "m"]
     assert argv[-len(wanted):] == wanted
     assert "--splice-start" not in argv
     assert "-u" not in argv
@@ -47,7 +81,7 @@ def test_requeue_remaining_rounds(round_no, total, splice, wanted):
 
 
 def test_aliases_and_last_config_wins():
-    command = "python3 optimize_replay.py auto level.ltm --auto-runs 2 --start-at-splice=first --splice-start last -u"
+    command = "multi 12-1 --auto-runs 2 --start-at-splice=first --splice-start last -u"
     p = _progress("[10:20:30] 12-1 [auto:user-splice:seed] round 2/2 stage 2/4 'm' seed 2/4 [saved]")
     result = shlex.split(resume_command(command, p))
     assert result.count("--start-at-splice") == 1
@@ -64,7 +98,7 @@ def test_alt_route_uses_absolute_outer_round():
     )
     assert (p.round_no, p.total, p.splice) == (2, 2, "rejoin")
     assert "--auto-runs 1 --start-at-splice rejoin" in resume_command(
-        "python3 tas.py multi 55-1 --auto-runs 2", p)
+        "m 55-1 --auto-runs 2", p)
 
 
 def test_fresh_round_after_round_completion_does_not_guess_start():
@@ -73,20 +107,20 @@ def test_fresh_round_after_round_completion_does_not_guess_start():
         "[22:30:00] [auto:user-splice] round 1 complete in 1800.0s",
     )
     assert p.round_no == 2 and p.splice is None
-    original = "python3 tas.py multi 55-1 --auto-runs 2 -u --start-at-splice two"
+    original = "m 55-1 --auto-runs 2 -u --start-at-splice two"
     assert resume_command(original, p) == original
 
 
 def test_no_unreliable_guess_for_unrelated_logs_or_completed_campaign():
-    raw = "python3 tas.py multi 32-1 --auto-runs 2"
+    raw = "multi 32-1 --auto-runs 2"
     assert resume_command(raw, Progress()) == raw
     done = _progress(
         "[22:00:00] [auto:user-splice] round 2/2 stage 4/4 'end' seed 1/4 [input]",
         "[22:00:01] [auto:user-splice] round 2 complete in 1.0s",
     )
     assert resume_command(raw, done) == raw
-    assert resume_command("python3 tas.py local 32-1", _progress(
-        "[22:00:01] [auto:user-splice] round 1/2 stage 1/4 '200' seed 1/4 [input]")) == "python3 tas.py local 32-1"
+    assert resume_command("local 32-1", _progress(
+        "[22:00:01] [auto:user-splice] round 1/2 stage 1/4 '200' seed 1/4 [input]")) == "local 32-1"
 
 
 def test_atomic_claims_skip_doing_and_completed_entries(tmp_path):
@@ -125,9 +159,9 @@ def test_claim_reconciles_interrupted_successful_commit(tmp_path):
 
 def test_skip_rewrite_of_incompatible_modes_and_untrusted_progress():
     p = _progress("[10:20:30] [auto:user-splice] round 1/2 stage 2/4 'n' seed 2/4 [saved]")
-    command = "python3 tas.py multi 34-1 --single-splice n --auto-runs 2"
+    command = "multi 34-1 --single-splice n --auto-runs 2"
     assert resume_command(command, p) == command
-    command = "python3 tas.py multi 34-1 --splice-from-best n --auto-runs 2"
+    command = "multi 34-1 --splice-from-best n --auto-runs 2"
     assert resume_command(command, p) == command
 
 
@@ -143,23 +177,25 @@ def test_front_requeue_avoids_duplicate_and_does_not_finish(tmp_path):
 
 
 def _tool_script(tmp_path: Path, code: str) -> Path:
-    script = tmp_path / "job.py"
+    """Install the real runner alongside a harmless fake TAS entrypoint."""
+    shutil.copyfile(SCRIPT, tmp_path / "optimiser_queue.py")
+    script = tmp_path / "tas.py"
     script.write_text(code, encoding="utf-8")
-    return script
+    return tmp_path / "optimiser_queue.py"
 
 
 def test_three_workers_run_shared_queue_once_each(tmp_path):
-    job = _tool_script(tmp_path, '''\
+    runner_script = _tool_script(tmp_path, '''\
 import sys, time
 from pathlib import Path
-name = sys.argv[1]
+name = sys.argv[-1]
 Path(f"{name}.started").write_text(str(time.time()))
 time.sleep(0.35)
 Path(f"{name}.finished").write_text(str(time.time()))
 ''')
-    lines = [shlex.join([sys.executable, str(job), str(i)]) for i in range(6)]
+    lines = [shlex.join(["m", f"{i}-1"]) for i in range(6)]
     (tmp_path / "todo.txt").write_text("\n".join([*lines, lines[0]]) + "\n")
-    commands = [sys.executable, str(SCRIPT), "--queue-dir", str(tmp_path),
+    commands = [sys.executable, str(runner_script), "--queue-dir", str(tmp_path),
                 "--cwd", str(tmp_path), "run", "--poll", "0.05"]
     procs = [subprocess.Popen(commands, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True) for _ in range(3)]
@@ -175,14 +211,58 @@ Path(f"{name}.finished").write_text(str(time.time()))
     assert (tmp_path / "doing.txt").read_text() == ""
     assert set((tmp_path / "done.txt").read_text().splitlines()) == set(lines)
     assert len((tmp_path / "done.txt").read_text().splitlines()) == 6
-    start = [float((tmp_path / f"{i}.started").read_text()) for i in range(6)]
-    end = [float((tmp_path / f"{i}.finished").read_text()) for i in range(6)]
+    start = [float((tmp_path / f"{i}-1.started").read_text()) for i in range(6)]
+    end = [float((tmp_path / f"{i}-1.finished").read_text()) for i in range(6)]
     assert min(end) < max(start)  # real overlap, not just interleaved claiming
+
+
+def test_legacy_full_command_is_not_launched(tmp_path):
+    runner_script = _tool_script(tmp_path, '''\
+from pathlib import Path
+Path("unexpected-launch").write_text("failed")
+''')
+    original = "python3 tas.py multi 12-1"
+    (tmp_path / "todo.txt").write_text(original + "\n")
+    result = subprocess.run(
+        [sys.executable, str(runner_script), "--queue-dir", str(tmp_path),
+         "run", "--once"], text=True, capture_output=True, timeout=10,
+    )
+    assert result.returncode == 1
+    assert "must contain only tas.py arguments" in result.stderr
+    assert not (tmp_path / "unexpected-launch").exists()
+    assert (tmp_path / "doing.txt").read_text().splitlines() == [original]
+    assert (tmp_path / "done.txt").read_text() == ""
+
+
+def test_cwd_override_cannot_replace_the_adjacent_tas_script(tmp_path):
+    runner = tmp_path / "runner"
+    work = tmp_path / "work"
+    runner.mkdir()
+    work.mkdir()
+    runner_script = _tool_script(runner, '''\
+import sys
+from pathlib import Path
+Path("trusted.txt").write_text(" ".join(sys.argv[1:]))
+''')
+    (work / "tas.py").write_text('''\
+from pathlib import Path
+Path("untrusted.txt").write_text("wrong script")
+''')
+    (runner / "todo.txt").write_text("78-4 m --cycles 20\n")
+    result = subprocess.run(
+        [sys.executable, str(runner_script), "--queue-dir", str(runner),
+         "--cwd", str(work), "run", "--once"], capture_output=True,
+        text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (work / "trusted.txt").read_text() == "78-4 m --cycles 20"
+    assert not (work / "untrusted.txt").exists()
+    assert (runner / "done.txt").read_text().splitlines() == ["78-4 m --cycles 20"]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX SIGINT signalling")
 def test_ctrl_c_stops_child_and_requeues_current_splice(tmp_path):
-    job = _tool_script(tmp_path, '''\
+    runner_script = _tool_script(tmp_path, '''\
 import sys, time
 from pathlib import Path
 print("[22:01:00] 12-1 [auto:user-splice] round 2/2 stage 3/4 '456' seed 1/4 [input]", flush=True)
@@ -190,10 +270,10 @@ Path("ready").write_text("ready")
 time.sleep(100)
 Path("unexpected-finish").write_text("finished")
 ''')
-    original = shlex.join([sys.executable, str(job), "auto", "--auto-runs", "2"])
+    original = "multi 12-1 --auto-runs 2"
     # The helper isn't an actual optimizer, but produces the authentic line.
     (tmp_path / "todo.txt").write_text(original + "\n")
-    command = [sys.executable, str(SCRIPT), "--queue-dir", str(tmp_path),
+    command = [sys.executable, str(runner_script), "--queue-dir", str(tmp_path),
                "--cwd", str(tmp_path), "run", "--poll", ".05", "--interrupt-grace", "1"]
     runner = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True)
@@ -220,7 +300,7 @@ Path("unexpected-finish").write_text("finished")
 
 def test_recover_requires_force_and_uses_logged_round(tmp_path):
     queue = Queue(tmp_path)
-    original = "python3 tas.py multi 34-1 --auto-runs 2"
+    original = "multi 34-1 --auto-runs 2"
     queue.todo.write_text(original + "\n", encoding="utf-8")
     assert queue.claim()[0] == original
     log = tmp_path / "progress.log"

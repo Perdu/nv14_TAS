@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Concurrent, plain-text command queue for independent optimiser processes.
+"""Concurrent, plain-text TAS argument queue for optimiser processes.
 
-Put one *argv command* (no shell operators) per line in todo.txt, then launch
+Put one set of *tas.py arguments* (no ``python3 tas.py`` prefix) per line
+in todo.txt, then launch
 ``python3 optimiser_queue.py run`` in as many terminals as desired. Commands
-run from this script's directory; --cwd and --queue-dir can override that.
+always invoke the tas.py beside this runner with the current Python interpreter;
+--cwd selects its working directory and --queue-dir selects queue storage.
 
 Ctrl+C stops only this runner's process group, then requeues the remaining
 named-splice rounds starting at the last observed splice. On a hard crash,
@@ -44,6 +46,35 @@ _START_FLAGS = {"--splice-start", "--start-at-splice", "--auto-splice-start"}
 _RUN_FLAGS = {"--auto-runs"}
 _FIRST_ONLY_FLAGS = {"-u", "--start-at-splice-first-round-only", "--splice-start-first-round-only",
                      "--no-start-at-splice-first-round-only", "--no-splice-start-first-round-only"}
+_TAS_MODES = {
+    "auto", "a", "local", "goal", "both", "hybrid", "h", "random",
+    "multi", "m", "merge", "repair", "check", "c", "loop", "l", "-l",
+    "auto-local", "random-splicer", "multi-splicer", "merge-repair",
+}
+_LEVEL = re.compile(r"\d+-\d+\Z")
+_SHELL_METACHARS = frozenset(";&|<>`$\r\n")
+
+
+def _tas_arguments(command: str) -> list[str]:
+    """Only permit TAS argument lines, never an executable or a shell command.
+
+    The process executable and script are fixed separately in _run_command;
+    nothing in a queue file is ever interpreted as an executable path.
+    """
+    try:
+        args = shlex.split(command)
+    except ValueError as exc:
+        raise ValueError(f"invalid TAS arguments: {exc}") from exc
+    if not args:
+        raise ValueError("empty TAS argument line")
+    if any(any(char in token for char in _SHELL_METACHARS) for token in args):
+        raise ValueError("queue lines must not contain shell operators or expansions")
+    if args[0] not in _TAS_MODES and not _LEVEL.fullmatch(args[0]):
+        raise ValueError(
+            "todo.txt must contain only tas.py arguments (e.g. "
+            "'55-4 m --auto-runs 2'), without 'python3 tas.py' or another command"
+        )
+    return args
 
 
 def _commands(path: Path) -> list[str]:
@@ -242,13 +273,11 @@ def resume_command(command: str, progress: Progress) -> str:
         # End-of-campaign merge / output work: do not skip it based on guesses.
         return command
     try:
-        argv = shlex.split(command)
+        argv = _tas_arguments(command)
     except ValueError:
         return command
-    if not argv:
-        return command
     # Only named-splice work is safe to resume using these options.
-    if not any(item in argv for item in ("multi", "auto")):
+    if not any(item in argv[:2] for item in ("multi", "m", "auto", "a", "multi-splicer")):
         return command
     if any(item == "--single-splice" or item.startswith("--single-splice=") or
            item == "--splice-from-best" or item.startswith("--splice-from-best=")
@@ -319,18 +348,20 @@ def _stop_child(process: subprocess.Popen[str], grace: float) -> None:
 
 
 def _run_command(command: str, cwd: Path, log: Path, grace: float) -> tuple[int, bool]:
-    argv = shlex.split(command)
-    if not argv:
-        raise ValueError("empty command")
-    # Never invoke a shell: file lines must be a single executable + arguments.
-    if any(arg in {";", "&&", "||", "|", ">", "<", "&"} for arg in argv):
-        raise ValueError("queue commands must not contain shell operators")
+    argv = _tas_arguments(command)
+    # Never execute the first queue token as a program. Even --cwd cannot
+    # redirect the entrypoint away from the trusted adjacent TAS script.
+    script = Path(__file__).resolve().with_name("tas.py")
+    if not script.is_file() or script.is_symlink():
+        raise ValueError(f"trusted tas.py is missing or is a symlink: {script}")
+    launch = [sys.executable, str(script), *argv]
     flags = (subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0)
     with log.open("w", encoding="utf-8") as output:
-        output.write(f"# command: {command}\n")
+        output.write(f"# tas.py arguments: {command}\n")
+        output.write(f"# executable: {shlex.join(launch)}\n")
         output.flush()
         process = subprocess.Popen(
-            argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            launch, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", bufsize=1,
             start_new_session=(os.name != "nt"), creationflags=flags,
         )
@@ -379,7 +410,7 @@ def run_worker(queue: Queue, cwd: Path, poll: float, grace: float, once: bool) -
             rc, interrupted = _run_command(command, cwd, log, grace)
         except (OSError, ValueError) as exc:
             # Leave failed jobs in doing, rather than endlessly relaunching a
-            # malformed command. Operator can recover after fixing it.
+            # malformed command. Operator can fix the entry before recovery.
             print(f"[queue] launch failed ({exc}); left in doing.txt. "
                   f"Use 'recover --line N --force' after fixing it.", file=sys.stderr, flush=True)
             return 1
