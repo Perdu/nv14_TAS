@@ -349,3 +349,4 @@ Jumping gives slightly more speed than running. As I was not aware that this kin
 - 5.5: manually run optimizer that still requires more work
 - 6: manually run optimizer (cross-splice etc.)
 - 7: bruteforced using the multi-splicer
+- 8: bruteforced using the multi-splicer laced with 5 auto-stagnation runs in-between rounds
