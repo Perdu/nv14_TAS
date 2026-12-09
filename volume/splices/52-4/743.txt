@@ -7,4 +7,4 @@ objective = "earliest-arrival"
 target_region = "285:365,383:403"
 secondary_objective = "min-y"
 # require-interaction = ["testdoor:0"]
-
+lookback = 5
