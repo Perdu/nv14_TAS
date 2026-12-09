@@ -4,7 +4,7 @@ target_frame = 263
 range = "190:263"
 simulate-enemies = false
 objective = "earliest-arrival"
-target_region = "114:154,433:453"
+target_region = "124:154,433:453"
 secondary_objective = "max-y"
 # require-interaction = ["testdoor:0"]
 
