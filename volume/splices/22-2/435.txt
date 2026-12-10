@@ -2,11 +2,11 @@
 search = "population"
 target_frame = 445
 range = "320:445"
-simulate-enemies = false
+simulate-enemies = true
 objective = "earliest-arrival"
 target_region = "469:489,109:149"
 secondary_objective = "min-x"
 require-interaction = ["switch"]
-
+vy-window = ":0"
 
 
