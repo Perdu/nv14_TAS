@@ -366,7 +366,7 @@ The second jump we make on the way up makes us land later, but more to the right
 The last jump to go down is extremlely tight. RTA seems to get a better angle for the stumble, which I can't reproduce (i'm not starting with the same speed)
 
 # 08-1
-rerecords: 2881
+rerecords: 2922
 
 In the beginning, landing the fall with a cj on the bb is slower
 It's extremely annoying to find a turnaround strategy around the switch that doesn't get us killed. This solution works. There may be better ones.
@@ -811,10 +811,11 @@ rerecords: 437
 I tried various stuff, notably to keep going left, then hold right while jumping (see branch 9).
 
 # 20-2
-rerecords: 1280
+rerecords: 1309
 
 Branch 9: rta beginning
 Branch 8: RTA route a bit more optimized for the beginning
+Branch 7: attempt at clipping the ceiling above the switch
 
 It might be possible to still save frames on the descent on the way to the doorswitch (+ way back up)
 
@@ -832,7 +833,7 @@ rerecords: 460
 
 
 # 21-0
-rerecords: 1883
+rerecords: 1887
 
 Branch 9: pj for the first switch, slightly slower
 Branch 8: slope ceiling push after switch then bbbwj (too low to reach subsequent bb)
@@ -848,7 +849,7 @@ rerecords: 315
 Branch 9: double thwump bwj
 
 # 21-3
-rerecords: 324
+rerecords: 332
 
 bbcd at start is 1f slower
 
@@ -861,19 +862,19 @@ Branch 8: spliced to reach wall earlier, 1f slower
 To optimise this, we would need to get detected as left as possible while still maintaining speed until we cross the laser path. This is a complex condition which I don't know how to tackle and may already be optimised.
 
 # 22-0
-rerecords: 708
+rerecords: 723
 
 
 
 # 22-1
-rerecords: 495
+rerecords: 503
 
 
 
 # 22-2
-rerecords: 1015
+rerecords: 1148
 
-
+Branch 9: attempt at getting the switch through the door
 
 # 22-3
 rerecords: 2399
@@ -888,7 +889,7 @@ rerecords: 856
 
 
 # 23-0
-rerecords: 219
+rerecords: 221
 
 
 
@@ -1793,7 +1794,7 @@ rerecords: 276
 
 
 # 52-2
-rerecords: 576
+rerecords: 607
 
 Branch 9: going inbetween the drones in the beginning
 Branch 8: alt ending, a bit slower
@@ -1801,6 +1802,7 @@ Branch 7: faster way to the switch I couldn't propagate back to the way down (be
 Branch 6: another alt ending
 Branch 5: another alt ending (simple jump on lp)
 Branch 4: different ending
+Branch 3: earlier switch but the turret gets in the way
 
 # 52-3
 rerecords: 0
@@ -1808,7 +1810,7 @@ rerecords: 0
 
 
 # 52-4
-rerecords: 496
+rerecords: 599
 
 Branch 9: clipping through last door
 Branch 8: working clip
@@ -1896,7 +1898,7 @@ rerecords: 165
 
 
 # 55-3
-rerecords: 250
+rerecords: 261
 
 Branch 9: attempt at doing a crazy thwump boost
 
@@ -2619,7 +2621,7 @@ rerecords: 18
 
 
 # 80-2
-rerecords: 220
+rerecords: 226
 
 Branch 9: a faster beginning that needs everything redone. I need better bruteforcers for this @todo
 Branch 8: getting so much speed we just crash on the tile
@@ -2883,10 +2885,12 @@ rerecords: 0
 
 
 # 89-4
-rerecords: 435
+rerecords: 463
 
 Branch 9: attempt at going for the right switch first
 Branch 8: arriving a bit earlier to the wall next to the switch, but I couldn't get a faster ending
+Branch 7: triple bb on the way up
+Branch 5: going directly for the switch
 
 # 90-0
 rerecords: 802
@@ -3191,4 +3195,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 280215
+# Total rerecords: 280634
