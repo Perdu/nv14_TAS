@@ -1,0 +1,12 @@
+[local]
+search = "population"
+target_frame = 326
+range = "252:326"
+simulate-enemies = false
+objective = "earliest-detection"
+target-object = "thwump:1"
+# secondary_objective = "max-vx"
+# require-interaction = ["testdoor:0"]
+
+
+
