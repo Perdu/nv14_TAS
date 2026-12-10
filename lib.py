@@ -5,6 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
 from ruamel.yaml.scalarstring import LiteralScalarString
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -12,6 +13,10 @@ DEMO_DATA_FILE = SCRIPT_DIR / 'tas' / 'level_data.yml'
 RTA_DEMO_DATA_FILE = SCRIPT_DIR / 'tas' / 'level_data_rta.yml'
 DEFAULT_OPTIMIZATION_LEVEL = 2
 TICKS_PER_SECOND = 40
+
+
+class NHighError(Exception):
+    pass
 
 
 class FixedThreeFloat(float):
@@ -118,6 +123,39 @@ def emulate_distance_to_door(demo):
         raise DistanceToDoorError(f'Could not calculate distance_to_door: {exc}') from exc
 
 
+def _load_demo_data():
+    yaml = YAML()
+    yaml.preserve_quotes = True  # keep existing quoting
+    yaml.width = 8192  # prevent line wrapping
+    yaml.representer.add_representer(FixedThreeFloat, _represent_fixed_three)
+    with open(DEMO_DATA_FILE, 'r', encoding='utf-8') as f:
+        data = yaml.load(f)
+    return yaml, data
+
+
+def update_optimization_level(episode, level, optimization_level, score_type="Speedrun"):
+    """Update metadata for an existing run without processing its replay."""
+    level_id = f"{episode}-{level}"
+    try:
+        yaml, data = _load_demo_data()
+        if data is None or level_id not in data or score_type not in data[level_id]:
+            raise NHighError(f'{DEMO_DATA_FILE} has no {score_type} record for {level_id}')
+        record = data[level_id][score_type]
+        if record.get("optimization_level") != optimization_level:
+            if "optimization_level" not in record and "distance_to_door" in record:
+                record.insert(list(record).index("distance_to_door"),
+                              "optimization_level", optimization_level)
+            elif "optimization_level" not in record and "demo" in record:
+                record.insert(list(record).index("demo"),
+                              "optimization_level", optimization_level)
+            else:
+                record["optimization_level"] = optimization_level
+            _write_demo_data(yaml, data)
+    except (OSError, UnicodeError, YAMLError) as exc:
+        raise NHighError(f'Could not update {DEMO_DATA_FILE}: {exc}') from exc
+    print(f'{level_id} ({score_type}): optimization level = {optimization_level}')
+
+
 def save_demo(
     demo,
     episode,
@@ -128,12 +166,7 @@ def save_demo(
     highscore_ticks=None,
     preserve_default_authors=True,
 ):
-    yaml = YAML()
-    yaml.preserve_quotes = True  # keep existing quoting
-    yaml.width = 8192  # prevent line wrapping
-    yaml.representer.add_representer(FixedThreeFloat, _represent_fixed_three)
-    with open(DEMO_DATA_FILE, 'r', encoding='utf-8') as f:
-        data = yaml.load(f)
+    yaml, data = _load_demo_data()
     level_id = f"{episode}-{level}"
     number_of_frames = get_demo_frame_count(demo)
 
@@ -254,6 +287,18 @@ def save_demo(
 
     data = {k: data[k] for k in sorted(data.keys())}
 
+    _write_demo_data(yaml, data)
+
+    print()
+    if score_type == "Speedrun":
+        print(f"Difference with 0th: {difference} f ({diff_s:.3f}), distance to door: {distance_to_door}")
+    else:
+        print(f"Highscore: {score_decimal:.3f}")
+        print(f"Lead over 0th: {lead:.3f}")
+    return True
+
+
+def _write_demo_data(yaml, data):
     # --- Dump to string first ---
     import io
     buf = io.StringIO()
@@ -311,11 +356,3 @@ def save_demo(
     with open(DEMO_DATA_FILE, 'w', encoding='utf-8') as f:
         f.write("\n".join(result_lines) + "\n")
     # print(f"Updated {DEMO_DATA_FILE}")
-
-    print()
-    if score_type == "Speedrun":
-        print(f"Difference with 0th: {difference} f ({diff_s:.3f}), distance to door: {distance_to_door}")
-    else:
-        print(f"Highscore: {score_decimal:.3f}")
-        print(f"Lead over 0th: {lead:.3f}")
-    return True

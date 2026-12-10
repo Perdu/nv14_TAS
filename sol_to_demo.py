@@ -21,7 +21,10 @@ from itertools import chain
 from pathlib import Path
 from tempfile import gettempdir
 
-from lib import save_demo, get_demo_frame_count, get_replay_string, DistanceToDoorError
+from lib import (
+    save_demo, get_demo_frame_count, get_replay_string, DistanceToDoorError,
+    NHighError, update_optimization_level,
+)
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -35,17 +38,14 @@ GOLD_BONUS_TICKS = 2 * TICKS_PER_SECOND
 LEVEL_ID_RE = re.compile(r'^(\d{1,2})-([0-4])$')
 
 
-class NHighError(Exception):
-    pass
-
-
 def usage(ret_code):
-    print(f"Usage: python {sys.argv[0]} [-r] [--hs|-g|--highscore] [-s|--save] [-a|--authors AUTHORS] [-o|--optimization-level LEVEL] LEVEL")
+    print(f"Usage: python {sys.argv[0]} [-r] [--hs|-g|--highscore] [-s|--save] [-a|--authors AUTHORS] [-o|--optimization-level LEVEL | -O LEVEL] LEVEL")
     print("-h|--help: print this help")
     print("-s|--save: save extracted demo data to tas/level_data.yml")
     print("--hs|-g|--highscore: save as highscore instead of speedrun")
     print("-a|--authors AUTHORS: change authors in SOL mode")
     print("-o|--optimization-level LEVEL: change optimization level")
+    print("-O LEVEL: update only the saved optimization level, without reading a demo (implies -s)")
     print("-r|--r|--replay: prompt for Demo and Authors on stdin instead of reading the SOL")
     print("Paste the demo on one line; press Enter at Authors to preserve saved authors.")
     print("Replay inputs accept a full level+replay or raw FRAME_COUNT:PACKED_INPUTS.")
@@ -387,10 +387,12 @@ def main(argv=None):
     optimization_level = DEFAULT_OPTIMIZATION_LEVEL
     authors = None
     interactive_replay = False
+    optimization_only = False
+    regular_optimization_option = False
     try:
         opts, args = getopt.getopt(
             argv,
-            'a:ghso:r',
+            'a:ghso:O:r',
             ["save", "highscore", 'hs', 'author=', 'authors=', 'optimization-level=',
              'help', 'r', 'replay'],
         )
@@ -408,7 +410,11 @@ def main(argv=None):
             authors = arg
         elif o in ('-r', '--r', '--replay'):
             interactive_replay = True
-        elif o == '-o' or o == '--optimization-level':
+        elif o in ('-o', '--optimization-level', '-O'):
+            if o == '-O':
+                optimization_only = True
+            else:
+                regular_optimization_option = True
             try:
                 optimization_level = int(arg)
             except ValueError:
@@ -418,6 +424,11 @@ def main(argv=None):
         usage(1)
     try:
         episode, level, level_id = parse_level_id(args[0])
+        if optimization_only:
+            if interactive_replay or authors is not None or regular_optimization_option:
+                raise NHighError('-O cannot be combined with -r, --authors or -o')
+            update_optimization_level(episode, level, optimization_level, score_type)
+            return 0
         if interactive_replay:
             if authors is not None:
                 raise NHighError('With -r, enter authors at the prompt instead of using --authors')
