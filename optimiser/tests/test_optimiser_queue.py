@@ -44,18 +44,23 @@ def test_queue_entries_are_only_tas_arguments(line):
     "sh -c 'echo unsafe'",
     "/bin/true",
     "echo 78-4 m",
-    "m 78-4; echo unsafe",
-    "78-4 m && echo unsafe",
-    "78-4 m | cat",
-    "78-4 m $(touch unsafe)",
-    "78-4 m `touch unsafe`",
-    "78-4 m > output.log",
     "78-4 m 'unterminated",
     "",
 ])
-def test_reject_other_programs_and_shell_syntax(line):
+def test_reject_other_programs_and_malformed_quoting(line):
     with pytest.raises(ValueError):
         _tas_arguments(line)
+
+
+@pytest.mark.parametrize("line", [
+    '55-4 m --label "hello; world"',
+    '55-4 m --label "cost $4 | price > 2"',
+    '55-4 m --label "$(not executed)"',
+    '55-4 m --label "backtick ` literal"',
+    '55-4 m --label "a && b"',
+])
+def test_quoted_shell_metacharacters_remain_literal_tas_arguments(line):
+    assert _tas_arguments(line) == shlex.split(line)
 
 
 @pytest.mark.parametrize("round_no,total,splice,wanted", [

@@ -52,7 +52,6 @@ _TAS_MODES = {
     "auto-local", "random-splicer", "multi-splicer", "merge-repair",
 }
 _LEVEL = re.compile(r"\d+-\d+\Z")
-_SHELL_METACHARS = frozenset(";&|<>`$\r\n")
 
 
 def _tas_arguments(command: str) -> list[str]:
@@ -67,8 +66,6 @@ def _tas_arguments(command: str) -> list[str]:
         raise ValueError(f"invalid TAS arguments: {exc}") from exc
     if not args:
         raise ValueError("empty TAS argument line")
-    if any(any(char in token for char in _SHELL_METACHARS) for token in args):
-        raise ValueError("queue lines must not contain shell operators or expansions")
     if args[0] not in _TAS_MODES and not _LEVEL.fullmatch(args[0]):
         raise ValueError(
             "todo.txt must contain only tas.py arguments (e.g. "
