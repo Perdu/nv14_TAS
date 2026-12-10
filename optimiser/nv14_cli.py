@@ -299,8 +299,7 @@ def _local_saved_goal_paths(args, config_path: Path | None,
 # Keep the semantic summary text in nv14_user_splice independent of terminal
 # capabilities.  Only the CLI presentation layer inserts line breaks/ANSI.
 _SUMMARY_FIELDS = re.compile(
-    r"; (?=(?:same-replay downstream gain:|downstream gain:|nonconsecutive "
-    r"|next |splice: |full run: |best run has no feasible checkpoint"
+    r"; (?=(?:prefix: |splice: |full run: |best run has no feasible checkpoint"
     r"|individual splice gain:|cumulative gain through this splice:"
     r"|vs input run:|vs best run:|vs registered run:))"
 )

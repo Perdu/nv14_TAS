@@ -8,7 +8,7 @@ from nv14_cli import _format_user_splice_report, _print_user_splice_progress
 
 SAMPLE = (
     "[auto:user-splice:summary:pending] '462': pending (saved); "
-    "same-replay downstream gain: none; next '495' (goal not reached); "
+    "prefix: best different; later 0/1 exact; first mismatch '495' @frame 430; "
     "splice: frame 455; max-y 364.879962; from 388: 67 section frames; "
     "fastest archived section 67 frames; full run: frame 461; max-y 369.674498; "
     "individual splice gain: +7 section frames (74 -> 67; 388 to 462); "
@@ -26,8 +26,7 @@ class TTY(io.StringIO):
 def test_pending_summary_is_exact_requested_layout():
     assert _format_user_splice_report(SAMPLE, level_identifier='01-0') == (
         "[auto:user-splice:summary:pending] '462':\n"
-        "  same-replay downstream gain: none;\n"
-        "  next '495' (goal not reached);\n"
+        "  prefix: best different; later 0/1 exact; first mismatch '495' @frame 430;\n"
         "  splice: frame 455; max-y 364.879962; from 388: 67 section frames; "
         "fastest archived section 67 frames;\n"
         "  full run: frame 461; max-y 369.674498; "
@@ -99,7 +98,7 @@ def test_new_stage_best_is_indented_with_level_and_gains(monkeypatch):
 def test_propagated_summary_preserves_status_and_final_splice(monkeypatch):
     message = (
         "[auto:user-splice:summary:propagated] 'end': covered by best (different route) "
-        "(saved); downstream gain: final named splice; splice: frame 90; min-x 100; "
+        "(saved); prefix: best different; splice: frame 90; min-x 100; "
         "full run: frame 89; min-x 99; individual splice gain: +1 frames from start; "
         "cumulative gain through this splice: +1 frames at this checkpoint vs input; "
         "vs input run: +1 frames saved, +1 px saved (min-x); "
@@ -108,5 +107,5 @@ def test_propagated_summary_preserves_status_and_final_splice(monkeypatch):
     text = _format_user_splice_report(message, level_identifier='01-0')
     assert "[auto:user-splice:summary:propagated] 'end':" in text
     assert '\n  status: covered by best (different route) (saved);' in text
-    assert '\n  downstream gain: final named splice;' in text
+    assert '\n  prefix: best different;' in text
     assert '\n  vs best run: -1 frames, -1 px (min-x)' in text

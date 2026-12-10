@@ -1,6 +1,7 @@
-"""Reporting saved replay propagation independently of other stage winners."""
+"""Compact named-splice input-prefix inheritance, without downstream scoring."""
 from __future__ import annotations
 
+import nv14_user_splice as us
 from nv14_engine import InputFrame
 from nv14_endpoint import EndpointGoal
 from nv14_random_splice import RandomSpliceConfig
@@ -8,11 +9,13 @@ from nv14_user_splice import UserSpliceStage, optimise_user_splices
 from tests.test_random_splice import _baseline
 
 
-def test_summary_traces_same_saved_replay_through_later_splices():
+def _summary(lines, name):
+    return next(row for row in lines if '[auto:user-splice:summary:' in row
+                and f'{name!r}:' in row)
+
+
+def test_saved_checkpoint_prefix_reports_later_mismatch_not_goal_gain():
     level, source, _ = _baseline()
-    # The saved replay improves min-x at ticks 10 and 20, but not max-x at 25.
-    # A different archived winner for stage c must not be used to fabricate
-    # a continuous advantage for stage a.
     saved = (InputFrame(left=True),) + source[1:]
     stages = [UserSpliceStage('a', EndpointGoal(10, 'min-x'), 0, 10),
               UserSpliceStage('b', EndpointGoal(20, 'min-x'), 11, 20),
@@ -23,13 +26,12 @@ def test_summary_traces_same_saved_replay_through_later_splices():
                           saved_stage_candidates={'a': [saved], 'c': [source]},
                           saved_final_frames=source, summary_only=True,
                           progress=log.append)
-    row = next(s for s in log if '[auto:user-splice:summary:pending] \'a\'' in s)
-    assert "same-replay downstream gain: as far as 'b'" in row
-    assert "next 'c' (no objective gain vs best)" in row
-    assert 'through \'c\'' not in row
+    row = _summary(log, 'a')
+    assert "prefix: best different; later 0/1 exact; first mismatch 'c' @frame 0" in row
+    assert 'downstream gain:' not in row
 
 
-def test_summary_reports_when_first_downstream_helper_is_not_improved():
+def test_no_later_saved_checkpoint_does_not_claim_propagation():
     level, source, _ = _baseline()
     saved = (InputFrame(left=True),) + source[1:]
     stages = [UserSpliceStage('a', EndpointGoal(10, 'min-x'), 0, 10),
@@ -40,34 +42,13 @@ def test_summary_reports_when_first_downstream_helper_is_not_improved():
                           saved_stage_candidates={'a': [saved]},
                           saved_final_frames=source, summary_only=True,
                           progress=log.append)
-    row = next(s for s in log if '[auto:user-splice:summary:pending] \'a\'' in s)
-    assert "same-replay downstream gain: none; next 'b' (no objective gain vs best)" in row
+    row = _summary(log, 'a')
+    assert 'prefix: best different' in row
+    assert 'later ' not in row
+    assert 'downstream gain:' not in row
 
 
-def test_same_replay_reach_never_counts_stage_after_physical_death():
-    from tests.test_user_splice_partial_propagation import _guarded
-    level = _guarded(130)
-    fast = (InputFrame(right=True),) * 29
-    slow = (InputFrame(),) * 5 + (InputFrame(right=True),) * 50
-    # The later goal is reachable with enemies disabled but the source
-    # dies at frame 10 in full physics. Do not report a propagated gain.
-    stages = [UserSpliceStage('early', EndpointGoal(5, 'max-x'), 0, 5,
-                              simulate_enemies=False),
-              UserSpliceStage('later', EndpointGoal(20, 'max-x'), 6, 20,
-                              simulate_enemies=False)]
-    logs = []
-    optimise_user_splices(level, slow, stages,
-                          RandomSpliceConfig(rounds=1, iterations=2, workers=1),
-                          completion_policy='checkpoint',
-                          saved_stage_candidates={'early': [fast]},
-                          summary_only=True, progress=logs.append)
-    row = next(line for line in logs if "'early'" in line and ':summary:pending]' in line)
-    assert 'same-replay downstream gain: through' not in row
-    assert 'same-replay downstream gain: none' in row
-    assert "next 'later'" in row
-
-
-def test_summary_not_blocked_by_optional_intermediate_helper():
+def test_matching_later_checkpoint_need_not_win_its_goal():
     level, source, _ = _baseline()
     saved = (InputFrame(left=True),) + source[1:]
     stages = [UserSpliceStage('a', EndpointGoal(10, 'min-x'), 0, 10),
@@ -76,9 +57,77 @@ def test_summary_not_blocked_by_optional_intermediate_helper():
     logs = []
     optimise_user_splices(level, source, stages,
                           RandomSpliceConfig(rounds=1, iterations=2, workers=1),
-                          saved_stage_candidates={'a': [saved]},
+                          saved_stage_candidates={'a': [saved], 'b': [source],
+                                                  'c': [saved]},
                           saved_final_frames=source, summary_only=True,
                           progress=logs.append)
-    row = next(s for s in logs if "'a'" in s and ':summary:pending]' in s)
-    assert "same-replay downstream gain: as far as 'c'" in row
-    assert "nonconsecutive (no gain at 'b')" in row
+    row = _summary(logs, 'a')
+    assert "later 1/2 exact (last 'c')" in row
+    assert "first mismatch 'b' @frame 0" in row
+
+
+def test_arrival_frame_not_configured_edit_end_controls_exact_inheritance():
+    level, source, _ = _baseline()
+    # The earliest arrival is frame 12, but the edit interval continues to 22.
+    # Changing frame 15 for the next splice must not break earlier inheritance.
+    modified = list(source)
+    modified[15] = InputFrame(left=True)
+    modified = tuple(modified)
+    stages = [UserSpliceStage('a', EndpointGoal(22, 'earliest-arrival',
+                                              target_region=(70, 74, 130, 140)), 0, 22),
+              UserSpliceStage('b', EndpointGoal(25, 'min-x'), 13, 25)]
+    log = []
+    optimise_user_splices(level, source, stages,
+                          RandomSpliceConfig(rounds=1, iterations=2, workers=1),
+                          saved_stage_candidates={'a': [source], 'b': [modified]},
+                          saved_final_frames=source, summary_only=True,
+                          progress=log.append)
+    row = _summary(log, 'a')
+    assert 'splice: frame 12;' in row
+    assert "later 1/1 exact (last 'b')" in row
+    assert 'first mismatch' not in row
+    assert 'in best (same input prefix)' in row
+
+
+def test_implicit_tail_and_jump_trigger_metadata_do_not_create_false_mismatch():
+    reference = (InputFrame(right=True), InputFrame(jump=True))
+    longer = (InputFrame(right=True, jump_trigger=False),
+              InputFrame(jump=True, jump_trigger=True), InputFrame(), InputFrame())
+    assert us._replay_control_prefix(reference, 3) == us._replay_control_prefix(longer, 3)
+    changed = list(longer)
+    changed[2] = InputFrame(right=True)
+    assert us._first_control_difference(us._replay_control_prefix(reference, 3),
+                                        us._replay_control_prefix(changed, 3)) == 2
+
+
+def test_live_known_search_parent_is_derived_even_if_prefix_changes(monkeypatch):
+    level, source, _ = _baseline()
+    saved = (InputFrame(left=True),) + source[1:]
+    stages = [UserSpliceStage('a', EndpointGoal(10, 'min-x'), 0, 10),
+              UserSpliceStage('b', EndpointGoal(20, 'min-x'), 11, 20)]
+
+    def fake_search(_level, branch, stage, _config, _rng, **kwargs):
+        if stage.name == 'a':
+            return ((saved, 0),), 1, 1
+        if stage.name != 'b' or not branch[0].left:
+            return (), 0, 1
+        modified = list(branch)
+        modified[1] = InputFrame(left=True)
+        candidate = tuple(modified)
+        callback = kwargs.get('candidate_callback')
+        if callback is not None:
+            callback(candidate, stage.goal.target_frame)
+        return ((candidate, 0),), 1, 1
+
+    monkeypatch.setattr(us, '_search_stage', fake_search)
+    logs = []
+    optimise_user_splices(level, source, stages,
+                          RandomSpliceConfig(rounds=1, iterations=2, workers=1),
+                          completion_policy='checkpoint',
+                          saved_stage_candidates={'a': [saved]},
+                          progress=logs.append)
+    row = next(row for row in reversed(logs)
+               if '[auto:user-splice:summary:' in row and "'a':" in row)
+    assert 'later 0/1 exact, 1 derived' in row
+    assert "first mismatch 'b' @frame 1" in row
+    assert 'downstream gain:' not in row

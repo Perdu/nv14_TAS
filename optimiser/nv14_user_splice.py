@@ -307,6 +307,25 @@ def _materialise_splice_tail(frames: Sequence[InputFrame], target_frame: int
     return body + (InputFrame(),) * max(0, target_frame + 1 - len(body))
 
 
+def _replay_control_prefix(frames: Sequence[InputFrame], goal_frame: int
+                           ) -> tuple[InputFrame, ...]:
+    """The serialized inputs through an *actual* reached goal (inclusive).
+
+    Search replays may have a shorter canonical tail; use the existing implicit
+    neutral-input convention, and ignore cached jump-trigger bits. No physics
+    simulation is needed to compare a checkpoint with another saved route.
+    """
+    padded = _materialise_splice_tail(frames, goal_frame)
+    return tuple(editable_frames(padded[:goal_frame + 1]))
+
+
+def _first_control_difference(first: Sequence[InputFrame],
+                              second: Sequence[InputFrame]) -> int | None:
+    """Return the zero-based frame where two equal-length input prefixes differ."""
+    return next((i for i, (left, right) in enumerate(zip(first, second))
+                 if left != right), None)
+
+
 class _SpliceScoringEndpoint:
     """Score short saved checkpoints using their implicit neutral input tail.
 
@@ -931,6 +950,29 @@ def optimise_user_splices(
     stage_checkpoints: list[tuple[InputFrame, ...] | None] = [None] * len(stages)
     stage_checkpoint_evals: list[EndpointEvaluation | None] = [None] * len(stages)
     stage_checkpoint_origin = ["saved" for _ in stages]
+    # Provenance known inside this campaign: source stage index -> exact input
+    # prefix of that saved checkpoint when it was used as a search seed. This
+    # must not be reconstructed from similar-looking controls after a restart:
+    # only a known search parent proves descent when inputs have since changed.
+    stage_checkpoint_lineage: list[dict[int, tuple[InputFrame, ...]]] = [
+        {} for _ in stages]
+
+    def seed_lineage(branch: tuple[InputFrame, ...], index: int
+                     ) -> dict[int, tuple[InputFrame, ...]]:
+        """Record only parents that are demonstrably this seed's source."""
+        normalized = tuple(editable_frames(branch))
+        for previous in range(index - 1, -1, -1):
+            checkpoint = stage_checkpoints[previous]
+            score = stage_checkpoint_evals[previous]
+            if checkpoint is None or score is None:
+                continue
+            padded = _materialise_splice_tail(checkpoint, len(branch) - 1)
+            if tuple(editable_frames(padded)) != normalized:
+                continue
+            ancestry = dict(stage_checkpoint_lineage[previous])
+            ancestry[previous] = _replay_control_prefix(checkpoint, score.frame)
+            return ancestry
+        return {}
     for i, stage in enumerate(stages):
         for archived in (saved_stage_candidates or {}).get(stage.name, ()):
             # Saved movies may have been trimmed to an earlier finish.  Apply
@@ -1116,6 +1158,7 @@ def optimise_user_splices(
             stage_checkpoints[i] = exported
             stage_checkpoint_evals[i] = candidate
             stage_checkpoint_origin[i] = origin
+            stage_checkpoint_lineage[i] = {}
             if stage_best[i] is None or candidate.objective_key < stage_best[i]:
                 stage_best[i] = candidate.objective_key
                 stage_best_evaluation[i] = candidate
@@ -1253,6 +1296,7 @@ def optimise_user_splices(
                 stage_checkpoints[i] = exported
                 stage_checkpoint_evals[i] = baseline_evaluation
                 stage_checkpoint_origin[i] = "baseline"
+                stage_checkpoint_lineage[i] = {}
                 if stage_best_callback is not None:
                     stage_best_callback(stage.name, exported)
                 if progress:
@@ -1352,69 +1396,50 @@ def optimise_user_splices(
                  "earlier named goals are non-binding helpers; "
                  "partial-run outputs remain stage checkpoints")
 
-    def same_replay_gain_reach(index: int, replay: tuple[InputFrame, ...],
-                               candidate: EndpointEvaluation,
-                               best_workspace: tuple[InputFrame, ...]) -> str:
-        """Find the furthest downstream gain on this SAME saved replay.
+    def prefix_inheritance_summary(index: int, saved: tuple[InputFrame, ...],
+                                   arrived: EndpointEvaluation) -> tuple[str, bool]:
+        """Compare saved *inputs*, not downstream goal scores, across checkpoints.
 
-        Named goals are optional helpers: failing an intermediate goal does
-        not rule out a later objective gain. Track gaps instead of falsely
-        treating a collection of independent stage winners as one route.
-        The full-physics death/finish trace bounds all claims of reachability.
+        An exact match through the earlier stage's actual goal frame proves
+        unchanged input inheritance. A non-exact descendant may be called
+        'derived' only with an observed in-process search-parent relationship.
+        The latter metadata is deliberately unknown for restored archives.
         """
-        if index == len(stages) - 1:
-            return "; downstream gain: final named splice"
-        full = _materialise_splice_tail(replay, max(s.goal.target_frame for s in stages))
-        physical = evaluate_replay_with_sentinel(level, full)
-        if physical.dead_tick is not None and physical.dead_tick <= candidate.frame:
-            return "; same-replay downstream gain: unavailable (dies before this checkpoint in full physics)"
-        if physical.finish_tick is not None and physical.finish_tick < candidate.frame:
-            return "; same-replay downstream gain: unavailable (finishes before this checkpoint)"
-        last_gain = index
-        last_detail = ""
-        missed: list[tuple[int, str]] = []
+        anchor = _replay_control_prefix(saved, arrived.frame)
+        best_exact = (best_rank is not None and
+                      _replay_control_prefix(best_output, arrived.frame) == anchor)
+        parts = []
+        if best_rank is not None:
+            parts.append('best exact' if best_exact else 'best different')
+        total = exact_count = derived_count = 0
+        furthest = None
+        first_difference = None
         for later in range(index + 1, len(stages)):
-            later_stage = stages[later]
-            result = original_endpoints[later].evaluate(full)
-            if not result.feasible:
-                missed.append((later, "goal not reached"))
+            checkpoint = stage_checkpoints[later]
+            if checkpoint is None:
                 continue
-            if physical.dead_tick is not None and physical.dead_tick <= result.frame:
-                missed.append((later, f"dies at frame {physical.dead_tick}"))
-                continue
-            if physical.finish_tick is not None and physical.finish_tick < result.frame:
-                missed.append((later, f"already finished at frame {physical.finish_tick}"))
-                continue
-            reference = (original_endpoints[later].evaluate(best_workspace)
-                         if best_rank is not None else input_stage_evals[later])
-            if reference is None or not reference.feasible:
-                missed.append((later, "no comparable baseline"))
-                continue
-            if result.objective_key >= reference.objective_key:
-                missed.append((later, "no objective gain vs " + (
-                    "best" if best_rank is not None else "input")))
-                continue
-            last_gain = later
-            label = "best" if best_rank is not None else "input"
-            last_detail = (f" ({reference.frame - result.frame:+d}f vs {label})"
-                           if later_stage.goal.is_earliest else
-                           f" (better stage objective vs {label}; no frame saving implied)")
-        if last_gain == index:
-            text = "; same-replay downstream gain: none"
-        else:
-            text = (f"; same-replay downstream gain: as far as {stages[last_gain].name!r}"
-                    f"{last_detail}")
-        gaps = [stages[j].name for j, _ in missed if j < last_gain]
-        if gaps:
-            examples = ", ".join(repr(name) for name in gaps[:3])
-            if len(gaps) > 3:
-                examples += f", +{len(gaps) - 3} more"
-            text += f"; nonconsecutive (no gain at {examples})"
-        after = next(((j, why) for j, why in missed if j > last_gain), None)
-        if after is not None:
-            j, why = after
-            text += f"; next {stages[j].name!r} ({why})"
-        return text
+            total += 1
+            successor = _replay_control_prefix(checkpoint, arrived.frame)
+            if successor == anchor:
+                exact_count += 1
+                furthest = stages[later].name
+            else:
+                if (first_difference is None and
+                        (offset := _first_control_difference(anchor, successor)) is not None):
+                    first_difference = (stages[later].name, offset)
+                if stage_checkpoint_lineage[later].get(index) == anchor:
+                    derived_count += 1
+        if total:
+            later_text = f'later {exact_count}/{total} exact'
+            if furthest is not None:
+                later_text += f' (last {furthest!r})'
+            if derived_count:
+                later_text += f', {derived_count} derived'
+            parts.append(later_text)
+            if first_difference is not None:
+                name, offset = first_difference
+                parts.append(f'first mismatch {name!r} @frame {offset}')
+        return ('; prefix: ' + '; '.join(parts) if parts else ''), best_exact
 
     def report_checkpoint_summary(label: str) -> None:
         """Show verified full-run propagation, not misleading stage-only ranks.
@@ -1440,7 +1465,7 @@ def optimise_user_splices(
             if best_rank is not None and stage_feasible(best_workspace, i):
                 best_stage = original_endpoints[i].evaluate(best_workspace)
             detail = _stage_summary_text(stage.goal, candidate)
-            reach = same_replay_gain_reach(i, archived, candidate, best_workspace)
+            inheritance, exact_in_best = prefix_inheritance_summary(i, archived, candidate)
             elapsed = section_duration(i, archived)
             if elapsed is not None:
                 detail += f"; from {stages[i-1].name}: {elapsed} section frames"
@@ -1455,20 +1480,17 @@ def optimise_user_splices(
                 status = ("dead-end (reporting only; " + stage_checkpoint_origin[i] + ")"
                           if stage.dead_end else "pending (" + stage_checkpoint_origin[i] + ")")
                 progress(f"[auto:user-splice:{summary_tag}] {stage.name!r}: "
-                         f"{status}{reach}; "
+                         f"{status}{inheritance}; "
                          f"splice: {detail}; {against}"
                          f"{reported_savings(i, candidate, archived)}")
             else:
-                # Normalize jump triggers and implicit neutral tail before
-                # comparing prefixes.  Downstream edits may improve a stage
-                # objective without literally preserving the same inputs.
-                archived_prefix = _materialise_splice_tail(archived, stage.end - 1)
-                best_prefix = _materialise_splice_tail(best_output, stage.end - 1)
-                exact = (tuple(editable_frames(archived_prefix[:stage.end])) ==
-                         tuple(editable_frames(best_prefix[:stage.end])))
-                state = "in best (same input prefix)" if exact else "covered by best (different route)"
+                # Compare through the reached goal, not the configurable edit
+                # boundary: later splice searches legitimately change inputs
+                # after this goal without breaking earlier prefix inheritance.
+                state = ("in best (same input prefix)" if exact_in_best else
+                         "covered by best (different route)")
                 progress(f"[auto:user-splice:summary:propagated] {stage.name!r}: "
-                         f"{state} ({stage_checkpoint_origin[i]}){reach}; "
+                         f"{state} ({stage_checkpoint_origin[i]}){inheritance}; "
                          f"splice: {detail}; full run: "
                          f"{_stage_summary_text(stage.goal, best_stage)}"
                          f"{reported_savings(i, candidate, archived)}")
@@ -1615,6 +1637,7 @@ def optimise_user_splices(
                     stage_checkpoints[later] = padded
                     stage_checkpoint_evals[later] = score
                     stage_checkpoint_origin[later] = "verified merge"
+                    stage_checkpoint_lineage[later] = {}
                     # The next stage's search compares against stage_best,
                     # not stage_checkpoint_evals. Keep both in sync or a
                     # worse search candidate can overwrite this merged best.
@@ -2795,6 +2818,7 @@ def optimise_user_splices(
                              "current route; archived seed skipped")
 
             for seed_index, branch in enumerate(ordered_search_seeds(), 1):
+                parent_lineage = seed_lineage(branch, index)
                 # Sources are ranked *within* their own checkpoint objective,
                 # not by the score of the stage we are about to search.
                 source_detail = "input/best completed replay"
@@ -2952,6 +2976,7 @@ def optimise_user_splices(
                             stage_checkpoints[index] = exported
                             stage_checkpoint_evals[index] = evaluation
                             stage_checkpoint_origin[index] = "this run"
+                            stage_checkpoint_lineage[index] = dict(parent_lineage)
                             temp_gains += 1
                             if stage_best_callback:
                                 stage_best_callback(stage.name, exported)
