@@ -55,3 +55,8 @@ echo "Created $output (${#numbers[@]} numbered splices + end)"
 # Run check immediately
 docker run --rm -it -e DISPLAY=$DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix -v $HOME/.Xauthority:/root/.Xauthority:rw --net=host -v $SCRIPT_DIR/volume:/srv/ -v $SCRIPT_DIR/optimiser/:/srv/optimiser/ -v $SCRIPT_DIR/external/:/srv/external/ libtas_optimiser python3 tas.py check $level
 
+echo "Commit? (y/N)"
+read ans
+if [ "$ans" == "y" ]; then
+    git add volume/splices/$level/ volume/n_levels/$level.ltm && git ci -m "Add splice files for $level"
+fi
