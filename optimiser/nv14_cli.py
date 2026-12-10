@@ -5114,12 +5114,57 @@ def _inter_round_multisplicer_auto_enabled(args: argparse.Namespace) -> bool:
                 or args.auto_splice_no_inter_round_auto)
 
 
+def _promote_verified_global_auto_splice_bests(
+    level: Level, completed: tuple[InputFrame, ...], stages,
+    saved_stage_candidates: Mapping[str, Sequence[tuple[InputFrame, ...]]],
+    save_stage_best: Callable[[str, tuple[InputFrame, ...]], None],
+) -> tuple[str, ...]:
+    """Promote an already verified whole-run Auto winner to better stage records.
+
+    Standalone Auto ranks completion time, not each named goal. A full-run
+    improvement can also beat independently saved stage checkpoints (including
+    'end'), so compare every goal in the authoritative full-run physics world.
+    Never invent a post-finish fixed-frame goal, and never replace a better
+    stored stage result. The caller has verified the *serialized* completion.
+    """
+    from nv14_endpoint import EndpointEvaluator
+    from nv14_user_splice import _materialise_splice_tail
+
+    if not stages:
+        return ()
+    completed = tuple(editable_frames(completed))
+    # The caller only invokes this after verifying a canonical completed run.
+    # A too-short stage workspace is padded for endpoint evaluation *only*;
+    # the checkpoint writer receives the exact completed replay.
+    workspace = _materialise_splice_tail(
+        completed, max(stage.goal.target_frame for stage in stages))
+    improved: list[str] = []
+    for stage in stages:
+        evaluator = EndpointEvaluator(level, stage.goal)
+        scored = evaluator.evaluate(workspace)
+        if not scored.feasible or scored.frame > len(completed):
+            continue
+        old_best = None
+        for existing in saved_stage_candidates.get(stage.name, ()):
+            old = evaluator.evaluate(_materialise_splice_tail(
+                existing, stage.goal.target_frame))
+            if old.feasible and old.frame <= len(existing) and (
+                    old_best is None or old.objective_key < old_best):
+                old_best = old.objective_key
+        if old_best is not None and scored.objective_key >= old_best:
+            continue
+        save_stage_best(stage.name, completed)
+        improved.append(stage.name)
+    return tuple(improved)
+
+
 def _run_inter_round_multisplicer_auto(
     level: Level, candidates: Sequence[Sequence[InputFrame] | None],
     *, args: argparse.Namespace, source: _LoadedSource,
     output_path: Path, replay_output_path: Path | None,
     level_identifier: str, color: bool, round_number: int,
     final_pass: bool = False,
+    stage_promotion: Callable[[tuple[InputFrame, ...]], Sequence[str]] | None = None,
 ) -> tuple[InputFrame, ...] | None:
     """Polish the best *verified completed* replay between or after splice rounds.
 
@@ -5228,8 +5273,9 @@ def _run_inter_round_multisplicer_auto(
 
     def publish(candidate: AutoCandidate) -> None:
         nonlocal best_key, published, winner
-        # Verify the exact text that _write_result will serialize. Keep saved
-        # stage/checkpoint files unaffected by this inter-round search.
+        # Verify the exact text that _write_result will serialize. Relevant
+        # stage checkpoints are promoted only after the completed winner passes
+        # this gate, using each named goal's independent full-physics ranking.
         packed = tuple(editable_frames(decode_complex_replay(
             encode_complex_replay(candidate.frames)).frames))
         try:
@@ -5251,6 +5297,13 @@ def _run_inter_round_multisplicer_auto(
         best_key = key
         published += 1
         winner = packed
+        if stage_promotion is not None:
+            promoted = tuple(stage_promotion(packed))
+            if promoted:
+                print(message(f"propagated completed Auto gain to "
+                              f"{len(promoted)} splice checkpoint(s): "
+                              + ", ".join(repr(name) for name in promoted)),
+                      flush=True)
         _print_best_line(message(f"new verified absolute best: "
                                  f"{len(packed)} frames; saved"), color=color)
 
@@ -6015,9 +6068,16 @@ def main() -> None:
                             return restored
                     return canonical
 
-                def save_stage_best(name: str, frames: tuple[InputFrame, ...]) -> None:
+                def save_stage_best(name: str, frames: tuple[InputFrame, ...],
+                                    *, from_global_auto: bool = False) -> None:
                     main_path, packed_path = stage_outputs[name]
-                    replay_text = encode_complex_replay(stage_checkpoint(name, frames))
+                    # Global Auto's input is a verified completed movie. Preserve
+                    # its actual continuation, rather than restoring the original
+                    # post-goal suffix from the stage-search input. Verify and
+                    # compare its goal under full physics before calling here.
+                    replay_text = encode_complex_replay(
+                        tuple(editable_frames(frames)) if from_global_auto
+                        else stage_checkpoint(name, frames))
                     _protect_unreadable_splice_output(main_path, level_identifier=run_level_label)
                     _protect_unreadable_splice_output(packed_path, level_identifier=run_level_label)
                     if source.ltm_movie is not None and packed_path is not None:
@@ -6039,9 +6099,28 @@ def main() -> None:
                         # than reserializing frames and risking LTM differences.
                         alias.parent.mkdir(parents=True, exist_ok=True)
                         _atomic_write_binary(alias, main_path.read_bytes())
+                    if from_global_auto:
+                        # A global completion can have come from either route.
+                        # Its inputs must not inherit stale primary/alternate
+                        # rejoin metadata from the previous checkpoint.
+                        main_path.with_suffix('.route.json').unlink(missing_ok=True)
                     print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice:stage-checkpoint] {name!r}: saved "
                           f"{main_path}" + (f" and {packed_path}" if packed_path else "") +
-                          " (stage-feasible; full-run completion not required)", flush=True)
+                          (" (verified global Auto completion; stage goal improved)"
+                           if from_global_auto else
+                           " (stage-feasible; full-run completion not required)"), flush=True)
+
+                def promote_global_auto_splices(completed: tuple[InputFrame, ...]) -> tuple[str, ...]:
+                    # Reload on each accepted Auto winner. Between global Auto
+                    # passes, normal splice searches/merges may replace these
+                    # checkpoint files; no stale in-memory rank is authoritative.
+                    saved = _load_user_splice_checkpoints(
+                        stage_outputs, output_path, replay_output_path,
+                        level_identifier=run_level_label)
+                    return _promote_verified_global_auto_splice_bests(
+                        level, completed, all_stages, saved,
+                        lambda name, movie: save_stage_best(
+                            name, movie, from_global_auto=True))
 
                 def save_hybrid_session_best(name: str, frames: tuple[InputFrame, ...]) -> None:
                     main_path, packed_path = hybrid_session_outputs[name]
@@ -6471,7 +6550,8 @@ def main() -> None:
                                 args=args, source=source, output_path=output_path,
                                 replay_output_path=replay_output_path,
                                 level_identifier=run_level_label,
-                                color=common_config.color, round_number=outer_round + 1)
+                                color=common_config.color, round_number=outer_round + 1,
+                                stage_promotion=promote_global_auto_splices)
                             if polished is None:
                                 return
 
@@ -6850,7 +6930,8 @@ def main() -> None:
                                 replay_output_path=replay_output_path,
                                 level_identifier=run_level_label,
                                 color=common_config.color,
-                                round_number=splice_config.rounds, final_pass=True)
+                                round_number=splice_config.rounds, final_pass=True,
+                                stage_promotion=promote_global_auto_splices)
                         print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice] {phase_attempts} stage searches; "
                               f"{phase_evaluations} evaluations; "
                               f"{phase_improvements} verified improvements")
@@ -6908,7 +6989,8 @@ def main() -> None:
                             args=args, source=source, output_path=output_path,
                             replay_output_path=replay_output_path,
                             level_identifier=run_level_label,
-                            color=common_config.color, round_number=completed_round))
+                            color=common_config.color, round_number=completed_round,
+                            stage_promotion=promote_global_auto_splices))
                         if _inter_round_multisplicer_auto_enabled(args) else None),
                     progress=lambda message: _print_user_splice_progress(
                         message, color=common_config.color,
@@ -7056,9 +7138,16 @@ def main() -> None:
                         args=args, source=source, output_path=output_path,
                         replay_output_path=replay_output_path,
                         level_identifier=run_level_label, color=common_config.color,
-                        round_number=splice_config.rounds, final_pass=True)
+                        round_number=splice_config.rounds, final_pass=True,
+                        stage_promotion=promote_global_auto_splices)
                 if not result.improvements:
-                    print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice] no verified improvement; existing output retained")
+                    # The final global Auto pass may have published a new
+                    # completed winner even when splice search found nothing.
+                    # Do not claim that the old output was retained.
+                    detail = ("no splice-search improvement; see final-auto results above"
+                              if _inter_round_multisplicer_auto_enabled(args) else
+                              "no verified improvement; existing output retained")
+                    print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice] {detail}")
                 print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice] {result.attempts} stage searches; "
                       f"{result.evaluations} evaluations; {result.improvements} improvements")
                 return

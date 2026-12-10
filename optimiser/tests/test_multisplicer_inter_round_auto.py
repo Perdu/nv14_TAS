@@ -466,3 +466,224 @@ def test_final_auto_log_and_five_rounds(monkeypatch, tmp_path, capsys):
     assert 'after final merge:' in out
     assert 'between rounds 3 and 4' not in out
     assert called == [(0, 5)]
+
+
+def test_global_auto_stage_promotion_compares_each_goal_and_keeps_replay_tail(monkeypatch):
+    """The faster completed run can improve 'end' and other stage files.
+
+    This is deliberately a full-physics endpoint scorer: a stage-local
+    simulate-enemies=false override must not change acceptance of a checkpoint.
+    """
+    winner = (InputFrame(right=True), InputFrame(jump=True),
+              InputFrame(left=True), InputFrame(right=True))
+    old = (InputFrame(left=True),) * 4
+    already_better = (InputFrame(jump=True),) * 4
+    stages = (
+        SimpleNamespace(name='early', goal=SimpleNamespace(target_frame=2, name='early'),
+                        simulate_enemies=False),
+        SimpleNamespace(name='other', goal=SimpleNamespace(target_frame=2, name='other')),
+        SimpleNamespace(name='end', goal=SimpleNamespace(target_frame=10, name='end')),
+    )
+    seen_worlds = []
+
+    class FakeEndpoint:
+        def __init__(self, physics_world, goal):
+            seen_worlds.append(physics_world)
+            self.goal = goal
+
+        def evaluate(self, frames):
+            # Completion at frame 4 is genuine even though the 'end' deadline
+            # is 10. Goal arrival is at frame 3, not at the deadline.
+            if self.goal.name == 'other' and frames[0] == already_better[0]:
+                score = 0
+            else:
+                score = {'early': {winner[0]: 0, old[0]: 3},
+                         'other': {winner[0]: 5, old[0]: 7},
+                         'end': {winner[0]: 0, old[0]: 1}}[self.goal.name][frames[0]]
+            return SimpleNamespace(feasible=True, frame=3,
+                                   objective_key=(score,))
+
+    monkeypatch.setattr(__import__('nv14_endpoint'), 'EndpointEvaluator', FakeEndpoint)
+    # The 'other' checkpoint already has a stronger goal score; it must stay.
+    saves = []
+    stages_saved = {'early': (old,), 'other': (already_better,), 'end': (old,)}
+    world = object()
+    improved = cli._promote_verified_global_auto_splice_bests(
+        world, winner, stages, stages_saved,
+        lambda name, movie: saves.append((name, movie)))
+    assert improved == ('early', 'end')
+    assert saves == [('early', winner), ('end', winner)]
+    assert all(physics is world for physics in seen_worlds)
+    # In particular the left/right controls AFTER 'early' were not overwritten.
+    assert saves[0][1][-2:] == winner[-2:]
+
+
+def test_global_auto_stage_promotion_rejects_post_finish_fixed_frame(monkeypatch):
+    winner = (InputFrame(right=True),) * 4
+    stage = SimpleNamespace(name='late', goal=SimpleNamespace(target_frame=12))
+
+    class FakeEndpoint:
+        def __init__(self, *_args):
+            pass
+        def evaluate(self, _frames):
+            return SimpleNamespace(feasible=True, frame=12, objective_key=(0,))
+
+    monkeypatch.setattr(__import__('nv14_endpoint'), 'EndpointEvaluator', FakeEndpoint)
+    saved = []
+    assert cli._promote_verified_global_auto_splice_bests(
+        object(), winner, (stage,), {},
+        lambda *args: saved.append(args)) == ()
+    assert not saved
+
+
+def test_global_auto_promotion_only_after_verified_absolute_gain(monkeypatch, tmp_path):
+    source = (InputFrame(left=True),) * 10
+    winner = (InputFrame(right=True),) * 9
+    called = []
+    written = []
+    def evaluate(_level, body):
+        return _test_eval(body, distance=0.5 if body == winner else 1.0)
+
+    monkeypatch.setattr(cli, 'evaluate_replay_with_sentinel', evaluate)
+    monkeypatch.setattr(cli, 'verify_trimmed_replay',
+                        lambda level, body, **kwargs: evaluate(level, body))
+    monkeypatch.setattr(cli, '_write_result', lambda *args: written.append(args[-1]))
+
+    def campaign(level, body, config, **kwargs):
+        worse = AutoCandidate((*source, InputFrame()), evaluate(level, source), 'not better')
+        better = AutoCandidate((*winner, InputFrame()), evaluate(level, winner), 'better')
+        kwargs['best_callback'](worse)
+        kwargs['best_callback'](better)
+        kwargs['best_callback'](better)
+        return SimpleNamespace(result=SimpleNamespace(best=better),
+                               completed_runs=5, interrupted=False)
+
+    monkeypatch.setattr(cli, 'optimise_autonomous_campaign', campaign)
+    cli._run_inter_round_multisplicer_auto(
+        object(), [source], args=_args(), source=SimpleNamespace(),
+        output_path=tmp_path / 'best.ltm', replay_output_path=None,
+        level_identifier='55-4', color=False, round_number=1,
+        final_pass=True, stage_promotion=lambda frames: called.append(frames) or ('end',))
+    assert called == [winner]
+    assert len(written) == 1
+
+
+def test_global_auto_promotion_real_completed_run_updates_end_and_other_goal():
+    """The actual endpoint evaluator must accept an early completed 'end'."""
+    from tests.test_user_splice_completed_checkpoint_propagation import _completions, _stages
+    level, fast, slow = _completions()
+    saved = []
+    promoted = cli._promote_verified_global_auto_splice_bests(
+        level, fast, _stages(), {'394': (slow,), 'end': (slow,)},
+        lambda name, movie: saved.append((name, movie)))
+    assert promoted == ('394', 'end')
+    assert saved == [('394', fast), ('end', fast)]
+
+
+def test_final_global_auto_saved_winner_updates_end_checkpoint_on_disk(tmp_path, monkeypatch, capsys):
+    """Check the complete CLI save path, including the end-splice TXT output.
+
+    Search is mocked, but both global Auto candidate verification and the
+    per-splice endpoint evaluation run on the real native physics engine.
+    """
+    import sys
+    import nv14_user_splice as us
+    from tests.test_user_splice_list_summary import _setup, _write_combined
+    from tests.test_user_splice_completed_checkpoint_propagation import _completions
+    from nv14_auto import verify_trimmed_replay
+    from nv14_replay import decode_complex_replay
+
+    level, _source, _saved, output, _packed, argv = _setup(tmp_path)
+    same_level, fast, slow = _completions()
+    assert same_level.source_level_string == level.source_level_string
+    _write_combined(tmp_path / 'source.txt', level, slow)
+    (tmp_path / 'goals' / '230.txt').write_text(
+        '[local]\nobjective="max-x"\ntarget-frame=20\nrange="0:20"\n')
+    (tmp_path / 'goals' / 'end.txt').write_text(
+        '[local]\nobjective="earliest-arrival"\ntarget-frame=40\n'
+        'range="20:40"\ntarget-region="100:1000,120:180"\n')
+
+    monkeypatch.setattr(us, 'optimise_user_splices',
+                        lambda _level, frames, stages, config, **kwargs:
+                        us.UserSpliceResult(tuple(frames), 0, 0, 0))
+
+    def run_auto(native_level, body, config, **kwargs):
+        assert len(body) == len(slow)
+        checked = verify_trimmed_replay(native_level, fast)
+        winner = AutoCandidate((*fast, InputFrame()), checked, 'test global winner')
+        kwargs['best_callback'](winner)
+        return SimpleNamespace(result=SimpleNamespace(best=winner),
+                               completed_runs=5, interrupted=False)
+
+    monkeypatch.setattr(cli, 'optimise_autonomous_campaign', run_auto)
+    monkeypatch.setattr(sys, 'argv', [*argv, '--auto-runs', '1'])
+    cli.main()
+    log = capsys.readouterr().out
+    assert "propagated completed Auto gain to 2 splice checkpoint(s): '230', 'end'" in log
+    assert 'existing output retained' not in log
+
+    saved = cli._load_user_splice_checkpoints(
+        {'230': (tmp_path / 'optim_230.txt', tmp_path / '97-1_230.txt'),
+         'end': (tmp_path / 'optim_end.txt', tmp_path / '97-1_end.txt')},
+        output, tmp_path / '97-1.txt')
+    assert saved['230'][0] == fast
+    assert saved['end'][0] == fast
+    # The inputs after the early goal are the Auto winner's continuation,
+    # not the original slow source's continuation.
+    assert saved['230'][0][21:] == fast[21:]
+
+
+def test_final_global_auto_ltm_stage_output_preserves_winner_and_end(tmp_path, monkeypatch):
+    """The same propagated best must also be written to real LTM stage files."""
+    import sys
+    import nv14_user_splice as us
+    from nv14_ltm import LtmMovie, LEVEL_DATABASE_NAME
+    from nv14_auto import verify_trimmed_replay
+    from tests.test_ltm import _write_ltm, _basic_config, _level_record
+    from tests.test_user_splice_completed_checkpoint_propagation import _completions
+
+    level, fast, slow = _completions()
+    lines = ['|Mboot:0|', '|K20|Mboot:1|']
+    lines.extend('|Kff53|' if f.right else '|' for f in slow)
+    lines.extend(['|K61|Mpost:0|', '|Mpost:1|', '|Mpost:2|'])
+    input_path = _write_ltm(tmp_path / '00-0.ltm',
+                            ('\n'.join(lines) + '\n').encode(),
+                            config=_basic_config(frame_count=len(lines)))
+    database = tmp_path / LEVEL_DATABASE_NAME
+    database.write_text(_level_record() + '\n')
+    goals = tmp_path / 'goals'
+    goals.mkdir()
+    (goals / '230.txt').write_text(
+        '[local]\nobjective="max-x"\ntarget-frame=20\nrange="0:20"\n')
+    (goals / 'end.txt').write_text(
+        '[local]\nobjective="earliest-arrival"\ntarget-frame=40\n'
+        'range="20:40"\ntarget-region="100:1000,120:180"\n')
+    config = tmp_path / 'config.toml'
+    config.write_text('[auto]\nsplice-files=["230","end"]\n'
+                      'splice-iterations=1\nruns=1\nbeam=1\nseed=0\n')
+    output = tmp_path / 'optim.ltm'
+    replay = tmp_path / '00-0.txt'
+    monkeypatch.setattr(us, 'optimise_user_splices',
+                        lambda _level, frames, stages, config, **kwargs:
+                        us.UserSpliceResult(tuple(frames), 0, 0, 0))
+
+    def run_auto(native_level, body, config, **kwargs):
+        assert len(body) == len(slow)
+        checked = verify_trimmed_replay(native_level, fast)
+        best = AutoCandidate((*fast, InputFrame()), checked, 'LTM global winner')
+        kwargs['best_callback'](best)
+        return SimpleNamespace(result=SimpleNamespace(best=best),
+                               completed_runs=5, interrupted=False)
+
+    monkeypatch.setattr(cli, 'optimise_autonomous_campaign', run_auto)
+    monkeypatch.setattr(sys, 'argv', [
+        'optimize_replay.py', 'auto', str(input_path), '--config', str(config),
+        '--levels-file', str(database), '--auto-splice-directory', str(goals),
+        '--output', str(output), '--replay-output', str(replay),
+        '--workers', '1'])
+    cli.main()
+    for name in ('230', 'end'):
+        ltm = LtmMovie.load(tmp_path / f'optim_{name}.ltm')
+        text = (tmp_path / f'00-0_{name}.txt').read_text().strip()
+        assert tuple(cli.editable_frames(ltm.replay_frames[:len(fast)])) == fast
+        assert tuple(cli.editable_frames(cli.decode_complex_replay(text).frames)) == tuple(cli.editable_frames(ltm.replay_frames))
