@@ -29,6 +29,7 @@ typedef struct nv14_basic_scene_snapshot {
     int mode;
     int asleep;
     int moving;
+    int attacking;
     int is_open;
     int is_locked;
     int is_trap;
@@ -46,6 +47,13 @@ nv14_status nv14_objects_basic_scene_at(
  * The search kernel uses this narrow accessor instead of depending on the
  * basic module's private runtime-slot layout.  A missing/non-door load id
  * leaves both outputs false and returns NV14_STATUS_OUT_OF_BOUNDS. */
+/* True only in the attacking phase of a triggered Thwump, not its return.
+ * Queries use the serialized object load id; a false -> true edge marks a
+ * fresh detection event for the native endpoint scanner. */
+nv14_status nv14_objects_basic_thwomp_attacking(
+    const nv14_state *state, uint32_t load_index, int *out_attacking
+);
+
 nv14_status nv14_objects_basic_door_interactions(
     const nv14_state *state,
     uint32_t load_index,

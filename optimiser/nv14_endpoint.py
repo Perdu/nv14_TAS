@@ -28,9 +28,10 @@ from nv14_objectives import (
     INTERACTION_LOCKED_DOOR,
     INTERACTION_TRAPDOOR,
     INTERACTION_EXIT_DOOR,
+    INTERACTION_THWOMP_DETECTION,
 )
 
-EARLIEST_OBJECTIVES = frozenset(("earliest-arrival", "earliest-interaction"))
+EARLIEST_OBJECTIVES = frozenset(("earliest-arrival", "earliest-interaction", "earliest-detection"))
 VELOCITY_OBJECTIVES = frozenset(("max-vx", "min-vx", "max-vy", "min-vy"))
 _OBJECTIVES = (frozenset(("max-x", "min-x", "max-y", "min-y", "min-distance"))
                | EARLIEST_OBJECTIVES | VELOCITY_OBJECTIVES)
@@ -109,7 +110,7 @@ class EndpointGoal:
             if self.secondary_objective not in SECONDARY_OBJECTIVES:
                 raise ValueError(f"unknown secondary objective {self.secondary_objective!r}")
             if not self.is_earliest:
-                raise ValueError("secondary_objective requires earliest-arrival or earliest-interaction")
+                raise ValueError("secondary_objective requires an earliest-arrival, earliest-interaction, or earliest-detection objective")
             if self.secondary_objective == "min-exit-distance":
                 if (self.objective != "earliest-interaction"
                         or self.interaction_target is None
@@ -153,12 +154,18 @@ class EndpointGoal:
                 raise ValueError("target_circle must contain finite X, Y and positive radius")
             object.__setattr__(self, "target_circle", circle)
         if self.arrival_start and not self.is_earliest:
-            raise ValueError("arrival_start requires earliest-arrival or earliest-interaction")
-        if self.objective == "earliest-interaction":
+            raise ValueError("arrival_start requires earliest-arrival, earliest-interaction, or earliest-detection")
+        if self.objective in ("earliest-interaction", "earliest-detection"):
             if not isinstance(self.interaction_target, InteractionTarget):
-                raise ValueError("earliest-interaction requires a resolved interaction_target")
+                raise ValueError(f"{self.objective} requires a resolved interaction_target")
+            detection = tuple(atom.kind == INTERACTION_THWOMP_DETECTION
+                              for atom in self.interaction_target.alternatives)
+            if self.objective == "earliest-detection" and (not detection or not all(detection)):
+                raise ValueError("earliest-detection requires a thwump detection target")
+            if self.objective == "earliest-interaction" and any(detection):
+                raise ValueError("thwump detection requires objective=earliest-detection")
         elif self.interaction_target is not None:
-            raise ValueError("interaction_target requires earliest-interaction")
+            raise ValueError("interaction_target requires earliest-interaction or earliest-detection")
         if self.exit_distance_tiebreak and (
             self.objective != "earliest-interaction"
             or not any(atom.kind == INTERACTION_EXIT_DOOR
@@ -331,6 +338,10 @@ def _atom_satisfied(atom: InteractionAtom, masks: tuple[int, int, int, int],
                     completed_exit_index: int = -1) -> bool:
     if atom.kind == INTERACTION_EXIT_DOOR:
         return atom.state_index is not None and atom.state_index == completed_exit_index
+    if atom.kind == INTERACTION_THWOMP_DETECTION:
+        # Thwump activation is transient, not one of the four permanent masks.
+        # The reference scanner supplies its fresh event separately.
+        return False
     if atom.kind == INTERACTION_GOLD:
         mask, index = masks[0], atom.state_index
     elif atom.kind == INTERACTION_EXIT_SWITCH:
@@ -412,13 +423,12 @@ class EndpointEvaluator:
         self._prefix = self.level.initial_state()
         native = require_native()
         endpoint_api = native.backend_info().get("population_endpoint_api", 0)
-        if endpoint_api < 4:
-            # Circular targets extend the C endpoint plan and NativeEndpointPlan
-            # constructor.  A stale compiled module must be rejected before
-            # evaluating even a non-circular goal, because the C ABI changed.
+        if endpoint_api < 5:
+            # Thwump detection requires the new native interaction kind;
+            # reject stale binaries rather than silently miss its events.
             raise RuntimeError(
-                "endpoint search needs the native extension rebuilt for circular "
-                f"arrival targets (loaded endpoint API {endpoint_api}, needs 4; "
+                "endpoint search needs the native extension rebuilt for thwump "
+                f"detection targets (loaded endpoint API {endpoint_api}, needs 5; "
                 f"module: {getattr(native, '__file__', 'unknown')}). "
                 "From the optimiser directory run "
                 "'python3 build_native.py --force-cython --force'."
@@ -508,11 +518,11 @@ class EndpointEvaluator:
     def _compile_native_plan(self) -> Any:
         kinds = {INTERACTION_GOLD: 0, INTERACTION_EXIT_SWITCH: 1,
                  INTERACTION_LOCKED_DOOR: 2, INTERACTION_TRAPDOOR: 3,
-                 INTERACTION_EXIT_DOOR: 4}
+                 INTERACTION_EXIT_DOOR: 4, INTERACTION_THWOMP_DETECTION: 5}
         self._reference_required = self._multiple_jumps
 
         def atom_spec(atom: InteractionAtom) -> tuple:
-            index = (atom.load_index if atom.kind in (INTERACTION_LOCKED_DOOR, INTERACTION_TRAPDOOR)
+            index = (atom.load_index if atom.kind in (INTERACTION_LOCKED_DOOR, INTERACTION_TRAPDOOR, INTERACTION_THWOMP_DETECTION)
                      else atom.state_index)
             if index is None or index < 0:
                 raise ValueError(f"invalid interaction index for {atom.label}")
@@ -849,6 +859,14 @@ class EndpointEvaluator:
             return self.evaluate_reference(frames)
         return self._exact_exit_proximity(result, frames, pre_position)
 
+    def _thwump_detection_states(self, state: Any) -> dict[int, bool]:
+        """True only during the thwump attacking (not returning) phase."""
+        indices = {atom.load_index for atom in self.goal.interaction_target.alternatives}
+        states = {int(item["load_index"]): bool(item["mode"] == 1 and item["attacking"])
+                  for item in state.scene_snapshot()["objects"]
+                  if item["load_index"] in indices}
+        return {index: states.get(index, False) for index in indices}
+
     def _drone_signals(self, state: Any) -> dict[int, tuple[int, bool]]:
         """Independent, read-only scene snapshots for reference verification."""
         indices = (*self.goal.required_drone_detections, *self.goal.forbidden_drone_detections)
@@ -957,6 +975,9 @@ class EndpointEvaluator:
         guards: list[int | None] = [None] * len(self.goal.required_floorguard_detections)
         forbidden: list[int | None] = [None] * len(self.goal.forbidden_drone_detections)
         previous = self._interaction_snapshot(state) if self.goal.interaction_target is not None else None
+        thwump_target = bool(self.goal.interaction_target and
+                             self.goal.interaction_target.alternatives[0].kind == INTERACTION_THWOMP_DETECTION)
+        prior_thwumps = self._thwump_detection_states(state) if thwump_target else {}
         best = None
         visit_frame = self._prefix_region_visit
         dead = self._prefix_dead
@@ -966,6 +987,13 @@ class EndpointEvaluator:
             before = self._drone_signals(state) if detections or forbidden else {}
             guard_before = self._guard_signals(state) if guards else {}
             step = state.step(frames[frame])
+            fresh_thwumps = ()
+            if thwump_target:
+                now_thwumps = self._thwump_detection_states(state)
+                fresh_thwumps = tuple(atom for atom in self.goal.interaction_target.alternatives
+                                      if now_thwumps[atom.load_index] and
+                                      not prior_thwumps[atom.load_index])
+                prior_thwumps = now_thwumps
             if guards:
                 self._record_guard_detections(frame, guard_before, self._guard_signals(state), guards)
             if detections or forbidden:
@@ -994,6 +1022,7 @@ class EndpointEvaluator:
                 continue
             candidate = self._evaluate_state(state, capture_state_key=False,
                                              previous_interactions=previous,
+                                             interaction_events=fresh_thwumps if thwump_target else None,
                                              jump_event=recorded[0], jump_events=tuple(recorded),
                                              drone_detection_frames=tuple(detections),
                                              floorguard_detection_frames=tuple(guards),
@@ -1059,12 +1088,22 @@ class EndpointEvaluator:
         forbidden: list[int | None] = [None] * len(self.goal.forbidden_drone_detections)
         dead = self._prefix_dead
         previous = self._interaction_snapshot(state) if self.goal.interaction_target is not None else None
+        thwump_target = bool(self.goal.interaction_target and
+                             self.goal.interaction_target.alternatives[0].kind == INTERACTION_THWOMP_DETECTION)
+        prior_thwumps = self._thwump_detection_states(state) if thwump_target else {}
         for frame in range(int(state.frame), self.goal.target_frame + 1):
             if dead:
                 break
             before = self._drone_signals(state) if detections or forbidden else {}
             guard_before = self._guard_signals(state) if guards else {}
             step = state.step(frames[frame])
+            fresh_thwumps = ()
+            if thwump_target:
+                now_thwumps = self._thwump_detection_states(state)
+                fresh_thwumps = tuple(atom for atom in self.goal.interaction_target.alternatives
+                                      if now_thwumps[atom.load_index] and
+                                      not prior_thwumps[atom.load_index])
+                prior_thwumps = now_thwumps
             if guards:
                 self._record_guard_detections(frame, guard_before, self._guard_signals(state), guards)
             if detections or forbidden:
@@ -1085,6 +1124,7 @@ class EndpointEvaluator:
                     previous = self._interaction_snapshot(state)
                 continue
             candidate = self._evaluate_state(state, capture_state_key=False, previous_interactions=previous,
+                                             interaction_events=fresh_thwumps if thwump_target else None,
                                              jump_event=jump_event,
                                              drone_detection_frames=tuple(detections),
                                              floorguard_detection_frames=tuple(guards),

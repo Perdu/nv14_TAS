@@ -133,6 +133,6 @@ def test_stale_native_endpoint_api_fails_early_with_rebuild_command(monkeypatch)
     monkeypatch.setattr(endpoint_mod, "require_native", lambda: StaleNativeProxy())
     with pytest.raises(RuntimeError, match="needs the native extension rebuilt") as error:
         EndpointEvaluator(level, EndpointGoal(10))
-    assert "loaded endpoint API 2, needs 4" in str(error.value)
+    assert "loaded endpoint API 2, needs 5" in str(error.value)
     assert "build_native.py --force-cython --force" in str(error.value)
     assert "/old/build/_nv14_native.so" in str(error.value)

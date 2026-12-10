@@ -118,6 +118,7 @@ INTERACTION_EXIT_SWITCH = "exit-switch"
 INTERACTION_LOCKED_DOOR = "locked-door"
 INTERACTION_TRAPDOOR = "trapdoor"
 INTERACTION_EXIT_DOOR = "exit-door"  # Endpoint target only; not a route requirement.
+INTERACTION_THWOMP_DETECTION = "thwomp-detection"  # Fresh idle -> attack transition.
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +151,9 @@ class InteractionAtom:
         if self.kind == INTERACTION_EXIT_DOOR:
             return bool(state.static_state.level_complete
                         and state.static_state.completed_exit_index == self.state_index)
+        if self.kind == INTERACTION_THWOMP_DETECTION:
+            obj = state.objects_by_uid.get(self.load_index)
+            return bool(obj is not None and obj.mode == 1 and obj.movedir == 1)
         raise ValueError(f"unknown interaction kind {self.kind!r}")
 
 
@@ -172,7 +176,7 @@ class InteractionTarget:
         for atom in self.alternatives:
             if atom.kind not in (INTERACTION_GOLD, INTERACTION_EXIT_SWITCH,
                                  INTERACTION_LOCKED_DOOR, INTERACTION_TRAPDOOR,
-                                 INTERACTION_EXIT_DOOR):
+                                 INTERACTION_EXIT_DOOR, INTERACTION_THWOMP_DETECTION):
                 raise ValueError(f"unsupported interaction target kind {atom.kind!r}")
             indices = [atom.type_index, atom.load_index]
             if atom.kind in (INTERACTION_GOLD, INTERACTION_EXIT_SWITCH, INTERACTION_EXIT_DOOR):
@@ -587,6 +591,8 @@ def _interaction_atom(
         label = f"testdoor:{type_index}"
     elif kind == INTERACTION_EXIT_DOOR:
         label = f"exit:{type_index}.door"
+    elif kind == INTERACTION_THWOMP_DETECTION:
+        label = f"thwump:{type_index}"
     else:
         raise ValueError(f"unknown interaction kind {kind!r}")
     return InteractionAtom(
@@ -1114,10 +1120,32 @@ def resolve_interaction_target(level: Level, selector: str) -> InteractionTarget
             resolved = resolve_interaction_requirement(level, selector)
         elif type_name in ("testdoor", "trapdoor"):
             resolved = resolve_interaction_avoidance(level, selector)
+        elif type_name in ("thwump", "thwomp"):
+            if anchor not in (None, "center", "detect", "detection"):
+                raise ValueError("thwump interaction targets support .detect only")
+            indexed = _type_indexed_specs(level, OBJECT_TYPE_BY_NAME["thwomp"])
+            if not indexed:
+                raise ValueError("level contains no thwumps")
+            if instance == "any":
+                selected = indexed
+            elif instance is None:
+                if len(indexed) != 1:
+                    raise ValueError("thwump target is ambiguous; use thwump:INDEX or thwump:any")
+                selected = indexed
+            else:
+                selected = [indexed[_parse_interaction_index(
+                    instance, canonical_name="thwump", count=len(indexed),
+                    option_name="target-object")]]
+            if any(len(spec.params) != 3 for _index, spec in selected):
+                raise ValueError("thwump detection needs an object with three parameters")
+            return InteractionTarget(selector.strip(), tuple(
+                _interaction_atom(INTERACTION_THWOMP_DETECTION, index, spec)
+                for index, spec in selected))
         else:
             raise ValueError(
                 f"unsupported earliest-interaction target type {type_name!r}; "
-                "use gold, switch, exit (.door/.switch), or a locked testdoor/trapdoor"
+                "use gold, switch, exit (.door/.switch), locked testdoor/trapdoor, "
+                "or thwump:INDEX"
             )
     except ValueError as exc:
         message = str(exc).replace("require-interaction", "target-object").replace(
@@ -1126,6 +1154,20 @@ def resolve_interaction_target(level: Level, selector: str) -> InteractionTarget
             "avoided interaction", "interaction target")
         raise ValueError(message) from exc
     return InteractionTarget(selector.strip(), resolved.alternatives)
+
+
+def resolve_detection_target(level: Level, selector: str) -> InteractionTarget:
+    """Resolve thwump activation for the ``earliest-detection`` endpoint.
+
+    This is distinct from touch/exit interactions, even though both use the
+    endpoint evaluator's exact fresh-event tracking machinery.
+    """
+    type_name, _instance, _anchor = _parse_object_selector(
+        selector, option_name="target-object")
+    if type_name not in ("thwump", "thwomp"):
+        raise ValueError("earliest-detection requires a thwump target "
+                         "(thwump:INDEX or thwump:any)")
+    return resolve_interaction_target(level, selector)
 
 
 def merge_interaction_requirements(
@@ -1337,6 +1379,11 @@ def format_level_objects(level: Level) -> str:
                     f"[persistent interaction constraints unsupported; "
                     f"load={spec.load_index}]"
                 )
+        elif type_name == "thwomp" and len(params) == 3:
+            lines.append(
+                f"thwump:{type_index}  center=({params[0]:g}, {params[1]:g})  "
+                f"[earliest-detection=thwump:{type_index}; load={spec.load_index}]"
+            )
         elif len(params) >= 2:
             lines.append(
                 f"{type_name}:{type_index}  center=({params[0]:g}, {params[1]:g})  "

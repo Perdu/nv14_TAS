@@ -25,6 +25,14 @@ static int satisfied(const nv14_state *s, const nv14_endpoint_atom *a, int exit_
         return a->kind == 2 ? locked : trap;
     case 4: return exit_event && s->level_complete && s->completed_exit_index >= 0 &&
                    (uint64_t)s->completed_exit_index == a->index;
+    case 5: {
+        int attacking = 0;
+        if (a->index > UINT32_MAX ||
+            nv14_objects_basic_thwomp_attacking(s, (uint32_t)a->index,
+                                                 &attacking) != NV14_STATUS_OK)
+            return 0;
+        return attacking;
+    }
     default: return 0;
     }
 }
@@ -252,7 +260,9 @@ nv14_status nv14_endpoint_scan(
             events[i] = (uint8_t)(now && !previous[i]);
             rank.events += events[i];
             previous[i] = (uint8_t)now;
-            if (!state->level_complete && !now) {
+            /* Unlike permanent pickups, a thwump can return to idle and
+             * detect again. Keep it pending after an earlier activation. */
+            if (!state->level_complete && (!now || a->kind == 5)) {
                 ++rank.pending;
                 if (rank.finite)
                     target_distance = fmin(target_distance,

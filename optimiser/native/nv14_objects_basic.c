@@ -115,6 +115,8 @@ nv14_status nv14_objects_basic_scene_at(
         out->direction.y = runtime->f64[NV14_THWOMP_DIR_Y];
         out->mode = (int)runtime->i64[NV14_THWOMP_MODE];
         out->moving = runtime->i64[NV14_THWOMP_IS_MOVING] != 0;
+        out->attacking = runtime->i64[NV14_THWOMP_MODE] == 1 &&
+                         runtime->i64[NV14_THWOMP_MOVE_DIR] == 1;
     } else {
         int i = (int)runtime->i64[NV14_DOOR_FRONT_I];
         int j = (int)runtime->i64[NV14_DOOR_FRONT_J];
@@ -158,6 +160,34 @@ nv14_status nv14_objects_basic_door_interactions_at(
     *trap_triggered_out =
         runtime->i64[NV14_DOOR_IS_TRAP] != 0 &&
         runtime->i64[NV14_DOOR_TRIGGER_ACTIVE] == 0;
+    return NV14_STATUS_OK;
+}
+
+nv14_status nv14_objects_basic_thwomp_attacking(
+    const nv14_state *state, uint32_t load_index, int *out_attacking
+)
+{
+    size_t low = 0, high;
+    if (state == NULL || out_attacking == NULL)
+        return NV14_STATUS_INVALID_ARGUMENT;
+    *out_attacking = 0;
+    high = state->level->native_object_count;
+    while (low < high) {
+        size_t mid = low + (high - low) / 2u;
+        if (state->level->native_objects[mid].load_index < load_index)
+            low = mid + 1u;
+        else
+            high = mid;
+    }
+    if (low >= state->level->native_object_count ||
+        state->level->native_objects[low].load_index != load_index ||
+        state->level->native_objects[low].kind != NV14_NATIVE_THWOMP)
+        return NV14_STATUS_OUT_OF_BOUNDS;
+    const nv14_object_runtime *runtime =
+        nv14_internal_object_runtime_const(state, low);
+    if (!runtime) return NV14_STATUS_INVALID_ARGUMENT;
+    *out_attacking = runtime->i64[NV14_THWOMP_MODE] == 1 &&
+                     runtime->i64[NV14_THWOMP_MOVE_DIR] == 1;
     return NV14_STATUS_OK;
 }
 

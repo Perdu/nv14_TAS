@@ -235,6 +235,7 @@ cdef extern from *:
 cdef extern from "nv14_objects_basic.h":
     ctypedef struct nv14_basic_scene_snapshot:
         int64_t door_timer
+        int attacking
 
     nv14_status nv14_objects_basic_scene_at(
         const nv14_state *state, size_t object_index,
@@ -1005,12 +1006,15 @@ cdef class NativeState:
             if status != NV14_STATUS_OK:
                 _raise_status(status, "read native scene object")
             obj = _scene_object_dict(&native_object)
-            if include_object_visuals and obj["kind"] == "testdoor":
+            if obj["kind"] == "thwomp" or (include_object_visuals and obj["kind"] == "testdoor"):
                 status = nv14_objects_basic_scene_at(
                     self._handle, index, &basic_object)
                 if status != NV14_STATUS_OK:
                     _raise_status(status, "read native object visual query")
-                obj["door_timer"] = basic_object.door_timer
+                if obj["kind"] == "thwomp":
+                    obj["attacking"] = bool(basic_object.attacking)
+                else:
+                    obj["door_timer"] = basic_object.door_timer
             objects.append(obj)
         return {
             "backend": "native-core",
@@ -1334,7 +1338,7 @@ def backend_info():
         "compact_visual_capture": 1,
         # API 4 adds circular arrival geometry to the compiled endpoint plan.
         # The altered struct and constructor require a native rebuild.
-        "population_endpoint_api": 4,
+        "population_endpoint_api": 5,
         "implementation": "cython-unified-native",
         "strict_fp": bool(nv14_wrapper_strict_fp()),
         "complete_step_capability": NV14_CAP_COMPLETE_STEP,
@@ -4439,7 +4443,7 @@ cdef int _fill_endpoint_atom(object value, nv14_endpoint_atom *atom) except -1:
     if len(value) != 4:
         raise ValueError("endpoint atoms require kind, index, x, y")
     kind = _operator.index(value[0])
-    if kind < 0 or kind > 4:
+    if kind < 0 or kind > 5:
         raise ValueError("invalid endpoint interaction kind")
     atom.kind = <uint8_t>kind
     _as_size(value[1], &atom.index, "endpoint interaction index")

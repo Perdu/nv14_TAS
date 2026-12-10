@@ -80,6 +80,7 @@ from nv14_objectives import (
     resolve_interaction_avoidance,
     resolve_interaction_requirement,
     resolve_interaction_target,
+    resolve_detection_target,
     resolve_target_object,
     target_from_point,
 )
@@ -675,7 +676,7 @@ class LocalConfig:
                 if self.secondary_objective not in SECONDARY_OBJECTIVES:
                     raise ValueError("secondary-objective must be one of: " + ", ".join(SECONDARY_OBJECTIVES))
                 if self.objective not in EARLIEST_OBJECTIVES:
-                    raise ValueError("--secondary-objective requires --objective earliest-arrival or earliest-interaction")
+                    raise ValueError("--secondary-objective requires an earliest-arrival, earliest-interaction, or earliest-detection objective")
                 if (self.secondary_objective == "min-exit-distance"
                         and self.objective != "earliest-interaction"):
                     raise ValueError("--secondary-objective min-exit-distance requires "
@@ -703,10 +704,11 @@ class LocalConfig:
                 if self.arrival_start is not None and self.target_frame is not None and self.arrival_start > self.target_frame:
                     raise ValueError("--arrival-start must not exceed --target-frame")
             elif self.arrival_start is not None:
-                raise ValueError("--arrival-start requires --objective earliest-arrival or earliest-interaction")
+                raise ValueError("--arrival-start requires --objective earliest-arrival or earliest-interaction (or earliest-detection)")
         if self.objective not in (
             "earliest-arrival",
             "earliest-interaction",
+            "earliest-detection",
             "max-x",
             "min-x",
             "max-y",
@@ -715,11 +717,11 @@ class LocalConfig:
         ):
             raise ValueError(
                 "local objective must be one of: max-x, min-x, max-y, "
-                "min-y, min-distance, max/min-vx, max/min-vy, earliest-arrival or earliest-interaction (population only)"
+                "min-y, min-distance, max/min-vx, max/min-vy, earliest-arrival, earliest-interaction, or earliest-detection (population only)"
             )
-        if self.objective == "earliest-interaction":
+        if self.objective in ("earliest-interaction", "earliest-detection"):
             if self.target_object is None:
-                raise ValueError("--objective earliest-interaction requires --target-object")
+                raise ValueError(f"--objective {self.objective} requires --target-object")
             if self.target_point is not None:
                 raise ValueError("--target-point requires objective=min-distance")
         elif self.target_object is not None or self.target_point is not None:
@@ -2400,7 +2402,7 @@ def _validate_auto_goal_strategy(args: argparse.Namespace, explicit: set[str]) -
         options = ", ".join("--" + name.replace("_", "-") for name in incompatible)
         raise SystemExit(
             f"{options} require an Auto endpoint objective "
-            "(max-x, min-x, max-y, min-y, min-distance, earliest-arrival or earliest-interaction)"
+            "(max-x, min-x, max-y, min-y, min-distance, earliest-arrival, earliest-interaction, or earliest-detection)"
         )
 
 
@@ -3173,7 +3175,7 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument(
         "--auto-objective", "--objective",
         modes=auto_modes, dest="auto_objective",
-        choices=(*AUTO_OBJECTIVES, "max-x", "min-x", "max-y", "min-y", "min-distance", "earliest-arrival", "earliest-interaction", *sorted(VELOCITY_OBJECTIVES)),
+        choices=(*AUTO_OBJECTIVES, "max-x", "min-x", "max-y", "min-y", "min-distance", "earliest-arrival", "earliest-interaction", "earliest-detection", *sorted(VELOCITY_OBJECTIVES)),
         default=AUTO_OBJECTIVE_SPEEDRUN,
         help=(
             "auto mode objective: speedrun minimises raw completion tick; "
@@ -3459,7 +3461,7 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--auto-target-circle", "--target-circle", modes=auto_modes, type=parse_target_circle,
                          metavar="X,Y[,R]", help="earliest-arrival goal circle (radius defaults to 10)")
     command.add_argument("--auto-target-object", "--target-object", modes=auto_modes,
-                         metavar="SELECTOR", help="min-distance or earliest-interaction object selector")
+                         metavar="SELECTOR", help="min-distance, earliest-interaction, or earliest-detection object selector")
     command.add_argument("--auto-target-point", "--target-point", modes=auto_modes, type=parse_target_point,
                          metavar="X,Y", help="min-distance point")
     command.add_argument("--auto-arrival-start", "--arrival-start", modes=auto_modes, type=parse_nonnegative_int,
@@ -3849,7 +3851,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     command.add_argument(
         "--objective", modes=local_modes,
-        choices=("max-x", "min-x", "max-y", "min-y", "min-distance", "earliest-arrival", "earliest-interaction", *sorted(VELOCITY_OBJECTIVES)),
+        choices=("max-x", "min-x", "max-y", "min-y", "min-distance", "earliest-arrival", "earliest-interaction", "earliest-detection", *sorted(VELOCITY_OBJECTIVES)),
         default="max-x",
     )
     command.add_argument(
@@ -3948,16 +3950,16 @@ def build_parser() -> argparse.ArgumentParser:
                          type=parse_drone_detection_frames, metavar="START:END",
                          help="population only: inclusive interval without detection")
     command.add_argument("--arrival-start", modes=local_modes, type=parse_nonnegative_int,
-                         metavar="FRAME", help="first eligible arrival or interaction frame (default: first editable frame)")
+                         metavar="FRAME", help="first eligible arrival, interaction, or detection frame (default: first editable frame)")
     command.add_argument("--secondary-objective", modes=local_modes,
                          choices=SECONDARY_OBJECTIVES, default=None,
-                         help="earliest-arrival/earliest-interaction population only: tie-break at equal endpoint frames; min-exit-distance requires an exit-door earliest-interaction goal (default: none)")
+                         help="earliest-arrival/earliest-interaction/earliest-detection population only: tie-break at equal endpoint frames; min-exit-distance requires an exit-door earliest-interaction goal (default: none)")
     command.add_argument(
         "--target-object",
         modes=fixed_frame_modes,
         metavar="SELECTOR",
         help=(
-            "min-distance anchor or earliest-interaction object: TYPE, TYPE:INDEX, "
+            "min-distance anchor, earliest-interaction object, or earliest-detection thwump: TYPE, TYPE:INDEX, "
             "TYPE:INDEX.ANCHOR or TYPE:any; exits support .door/.switch; "
             "interaction targets support gold, switches, locked doors, trapdoors and exit completion"
         ),
@@ -4600,6 +4602,8 @@ def _run_local_population(
                       if config.target_object is not None else target_from_point(config.target_point))
         elif config.objective == "earliest-interaction":
             interaction_target = resolve_interaction_target(level, config.target_object)
+        elif config.objective == "earliest-detection":
+            interaction_target = resolve_detection_target(level, config.target_object)
         required = tuple(resolve_interaction_requirement(level, selector) for selector in config.require_interaction)
         if config.require_reference_interactions:
             reference_state = simulate_through_frame(level, frames, target_frame)
@@ -4701,7 +4705,8 @@ def _run_local_population(
         return f"; secondary {config.secondary_objective}={evaluation.secondary_value:.15g}"
 
     def interaction_summary(evaluation) -> str:
-        summary = ("; interaction=" + ",".join(atom.label for atom in evaluation.interaction_events)
+        event = "detection" if config.objective == "earliest-detection" else "interaction"
+        summary = (f"; {event}=" + ",".join(atom.label for atom in evaluation.interaction_events)
                    if evaluation.interaction_events else "")
         if goal.required_jumps:
             for index, event in enumerate(evaluation.jump_events, 1):
@@ -4791,14 +4796,16 @@ def _run_local_population(
     if config.objective == "earliest-arrival":
         print(f"arrival target: {config.target_circle if config.target_circle is not None else config.target_region}; eligible frames {goal.arrival_start}:{target_frame}; "
               "position, velocity and interaction constraints apply at the arrival frame")
-    elif config.objective == "earliest-interaction":
-        print(f"interaction target: {interaction_target.selector}; eligible frames {goal.arrival_start}:{target_frame}; "
-              "position, velocity and route constraints apply on a fresh interaction tick")
-        print("resolved interaction targets: " + ", ".join(atom.label for atom in interaction_target.alternatives))
+    elif config.objective in ("earliest-interaction", "earliest-detection"):
+        event = "detection" if config.objective == "earliest-detection" else "interaction"
+        print(f"{event} target: {interaction_target.selector}; eligible frames {goal.arrival_start}:{target_frame}; "
+              f"position, velocity and route constraints apply on a fresh {event} tick")
+        print(f"resolved {event} targets: " + ", ".join(atom.label for atom in interaction_target.alternatives))
     else:
         print(f"endpoint verification through frame {target_frame}; later replay inputs retained")
     if config.objective in EARLIEST_OBJECTIVES and config.secondary_objective is not None:
-        label = "interaction" if interaction_target is not None else "arrival"
+        label = ("detection" if config.objective == "earliest-detection" else
+                 "interaction" if interaction_target is not None else "arrival")
         print(f"{label} tie-break: {config.secondary_objective}, then fewer changed frames, then encoded inputs")
     for index, requirement in enumerate(goal.required_jumps, 1):
         print(f"required jump {index}: region={requirement.region}; eligible frames "
@@ -4900,18 +4907,20 @@ def _auto_goal_from_options(level: Level, replay_frames: Sequence[InputFrame],
                   if args.auto_target_object is not None else target_from_point(args.auto_target_point))
     else:
         if args.auto_target_point is not None or (args.auto_target_object is not None
-                and args.auto_objective != "earliest-interaction"):
-            raise ValueError("target-point/object requires min-distance or earliest-interaction")
+                and args.auto_objective not in ("earliest-interaction", "earliest-detection")):
+            raise ValueError("target-point/object requires min-distance, earliest-interaction, or earliest-detection")
         target = None
-    if args.auto_objective == "earliest-interaction" and args.auto_target_object is None:
-        raise ValueError("earliest-interaction requires target-object")
+    if args.auto_objective in ("earliest-interaction", "earliest-detection") and args.auto_target_object is None:
+        raise ValueError(f"{args.auto_objective} requires target-object")
     if args.auto_arrival_start is not None and args.auto_objective not in EARLIEST_OBJECTIVES:
-        raise ValueError("arrival-start requires earliest-arrival or earliest-interaction")
+        raise ValueError("arrival-start requires earliest-arrival, earliest-interaction, or earliest-detection")
     if args.auto_require_jumps and args.auto_require_jump_region is not None:
         raise ValueError("require-jumps cannot be combined with require-jump-region")
     if args.auto_require_jump_frames is not None and args.auto_require_jump_region is None:
         raise ValueError("require-jump-frames requires require-jump-region")
-    interaction_target = (resolve_interaction_target(level, args.auto_target_object)
+    interaction_target = (resolve_detection_target(level, args.auto_target_object)
+                          if args.auto_objective == "earliest-detection" else
+                          resolve_interaction_target(level, args.auto_target_object)
                           if args.auto_objective == "earliest-interaction" else None)
     required = tuple(resolve_interaction_requirement(level, name)
                      for name in args.auto_require_interaction)
@@ -7278,18 +7287,20 @@ def main() -> None:
                           if args.auto_target_object is not None else target_from_point(args.auto_target_point))
             else:
                 if args.auto_target_point is not None or (args.auto_target_object is not None
-                        and args.auto_objective != "earliest-interaction"):
-                    raise ValueError("target-point/object requires min-distance or earliest-interaction")
+                        and args.auto_objective not in ("earliest-interaction", "earliest-detection")):
+                    raise ValueError("target-point/object requires min-distance, earliest-interaction, or earliest-detection")
                 target = None
-            if args.auto_objective == "earliest-interaction" and args.auto_target_object is None:
-                raise ValueError("earliest-interaction requires target-object")
+            if args.auto_objective in ("earliest-interaction", "earliest-detection") and args.auto_target_object is None:
+                raise ValueError(f"{args.auto_objective} requires target-object")
             if args.auto_arrival_start is not None and args.auto_objective not in EARLIEST_OBJECTIVES:
-                raise ValueError("arrival-start requires earliest-arrival or earliest-interaction")
+                raise ValueError("arrival-start requires earliest-arrival, earliest-interaction, or earliest-detection")
             if args.auto_require_jumps and args.auto_require_jump_region is not None:
                 raise ValueError("require-jumps cannot be combined with require-jump-region")
             if args.auto_require_jump_frames is not None and args.auto_require_jump_region is None:
                 raise ValueError("require-jump-frames requires require-jump-region")
-            interaction_target = (resolve_interaction_target(level, args.auto_target_object)
+            interaction_target = (resolve_detection_target(level, args.auto_target_object)
+                                  if args.auto_objective == "earliest-detection" else
+                                  resolve_interaction_target(level, args.auto_target_object)
                                   if args.auto_objective == "earliest-interaction" else None)
             required = tuple(resolve_interaction_requirement(level, name)
                              for name in args.auto_require_interaction)
