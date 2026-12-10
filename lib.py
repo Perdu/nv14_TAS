@@ -1,7 +1,7 @@
 import math
 import re
 import sys
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from ruamel.yaml import YAML
@@ -207,6 +207,7 @@ def save_demo(
         print(f'Correcting misspelled Highsore key for {level_id}.')
         data[level_id]["Highscore"] = data[level_id].pop("Highsore")
     distance_to_door = emulate_distance_to_door(demo)
+    previous_stats = None
     if level_id in data and score_type in data[level_id]:
         existing_record = data[level_id][score_type]
         # Recreating a dict to ensure we insert optimization_level at the right place
@@ -228,6 +229,12 @@ def save_demo(
             saved_score_distance_to_door = 10000
         if score_type == "Speedrun":
             saved_score = int(str(existing_record["time"]).split()[0])
+            previous_difference = score_diff - saved_score
+            previous_distance = existing_record.get("distance_to_door", "unavailable")
+            previous_stats = (
+                f"Previous: Difference with 0th: {previous_difference} f "
+                f"({previous_difference * 0.025:.3f}), distance to door: {previous_distance}"
+            )
             if saved_score < number_of_frames or (saved_score == number_of_frames and saved_score_distance_to_door < distance_to_door):
                 print(f"Error: saved level already has a better score ({saved_score}, distance to door: {saved_score_distance_to_door}) than score you're trying to save ({number_of_frames}, {distance_to_door}). Not saving.")
                 return False
@@ -235,6 +242,10 @@ def save_demo(
             saved_score, score_prefix = parse_saved_highscore(
                 existing_record["time"],
                 f'Saved highscore for {level_id}',
+            )
+            previous_stats = (
+                f"Previous: Highscore: {saved_score:.3f}, "
+                f"lead over 0th: {saved_score - rta_score:.3f}"
             )
             if saved_score > score_decimal:
                 print(
@@ -290,6 +301,8 @@ def save_demo(
     _write_demo_data(yaml, data)
 
     print()
+    if previous_stats is not None:
+        print(previous_stats)
     if score_type == "Speedrun":
         print(f"Difference with 0th: {difference} f ({diff_s:.3f}), distance to door: {distance_to_door}")
     else:
