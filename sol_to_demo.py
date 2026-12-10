@@ -297,8 +297,11 @@ def calculate_highscore_ticks(demo, raw_sol_score):
 
 def print_to_n_demos(demo_full, episode, level):
     output_path = SCRIPT_DIR / "volume" / "n_demos" / f"{episode}-{level}.txt"
+    contents = demo_full + "\n"
+    if output_path.is_file() and output_path.read_bytes() == contents.encode('utf-8'):
+        return
     with output_path.open('w', encoding='utf-8') as f:
-        f.write(demo_full + "\n")
+        f.write(contents)
 
 
 def get_level_data(episode, level):

@@ -198,6 +198,7 @@ def save_demo(
     else:
         raise NHighError(f'Unknown score type: {score_type}')
 
+    corrected_highscore_key = False
     if (
         score_type == "Highscore"
         and level_id in data
@@ -206,8 +207,11 @@ def save_demo(
     ):
         print(f'Correcting misspelled Highsore key for {level_id}.')
         data[level_id]["Highscore"] = data[level_id].pop("Highsore")
+        corrected_highscore_key = True
     distance_to_door = emulate_distance_to_door(demo)
     previous_stats = None
+    same_run = False
+    unchanged = False
     if level_id in data and score_type in data[level_id]:
         existing_record = data[level_id][score_type]
         # Recreating a dict to ensure we insert optimization_level at the right place
@@ -223,20 +227,35 @@ def save_demo(
             new_optimization_level = existing_record.get(
                 "optimization_level", DEFAULT_OPTIMIZATION_LEVEL
             )
-        if distance_to_door in existing_record:
-            saved_score_distance_to_door = float(existing_record["distance_to_door"])
-        else:
-            saved_score_distance_to_door = 10000
+        saved_demo = existing_record.get("demo")
+        same_run = isinstance(saved_demo, str) and saved_demo.strip() == demo.strip()
+        saved_distance = existing_record.get("distance_to_door")
+        saved_score_distance_to_door = (
+            float(saved_distance) if saved_distance is not None else None
+        )
+        previous_distance = (
+            saved_distance if saved_distance is not None else "unavailable"
+        )
         if score_type == "Speedrun":
             saved_score = int(str(existing_record["time"]).split()[0])
             previous_difference = score_diff - saved_score
-            previous_distance = existing_record.get("distance_to_door", "unavailable")
             previous_stats = (
                 f"Previous: Difference with 0th: {previous_difference} f "
                 f"({previous_difference * 0.025:.3f}), distance to door: {previous_distance}"
             )
-            if saved_score < number_of_frames or (saved_score == number_of_frames and saved_score_distance_to_door < distance_to_door):
-                print(f"Error: saved level already has a better score ({saved_score}, distance to door: {saved_score_distance_to_door}) than score you're trying to save ({number_of_frames}, {distance_to_door}). Not saving.")
+            if saved_score < number_of_frames or (
+                saved_score == number_of_frames
+                and saved_score_distance_to_door is not None
+                and saved_score_distance_to_door < distance_to_door
+            ):
+                print(f"Error: saved level already has a better score ({saved_score}, distance to door: {previous_distance}) than score you're trying to save ({number_of_frames}, {distance_to_door}). Not saving.")
+                return False
+            if (
+                saved_score == number_of_frames
+                and saved_score_distance_to_door == distance_to_door
+                and not same_run
+            ):
+                print("Same score and distance to door, but different replay. Not saving.")
                 return False
         else:
             saved_score, score_prefix = parse_saved_highscore(
@@ -250,7 +269,7 @@ def save_demo(
             if saved_score > score_decimal:
                 print(
                     f"Error: saved level already has a better highscore "
-                    f"({saved_score:.3f}, distance to door: {saved_score_distance_to_door}) than score you're trying to save ({score_decimal}, {distance_to_door}). Not saving."
+                    f"({saved_score:.3f}, distance to door: {previous_distance}) than score you're trying to save ({score_decimal}, {distance_to_door}). Not saving."
                 )
                 return False
             if score_prefix is not None:
@@ -261,7 +280,7 @@ def save_demo(
             "authors": new_authors,
             "optimization_level": new_optimization_level,
             "distance_to_door": distance_to_door,
-            "demo": LiteralScalarString(demo)
+            "demo": saved_demo if same_run else LiteralScalarString(demo)
         }
         if authors is None and 'authors' not in existing_record:
             del new_dict['authors']
@@ -270,7 +289,12 @@ def save_demo(
         for key, value in existing_record.items():
             if key not in new_dict:
                 new_dict[key] = value
-        data[level_id][score_type] = new_dict
+        # Compare the complete record, including derived statistics and metadata.
+        # Preserve the existing demo scalar for identical replays (YAML may add
+        # a trailing newline when loading literal blocks).
+        unchanged = same_run and new_dict == existing_record and not corrected_highscore_key
+        if not unchanged:
+            data[level_id][score_type] = new_dict
     else:
         if level_id in data:
             level_data = data[level_id]
@@ -285,7 +309,7 @@ def save_demo(
             'diff_with_0th': diff_str_total,
             'authors': authors,
             'optimization_level': new_optimization_level,
-            'distance_to_door': emulate_distance_to_door(demo),
+            'distance_to_door': distance_to_door,
             'demo': LiteralScalarString(demo),
         }
         if authors is None:
@@ -296,9 +320,9 @@ def save_demo(
             level_data[score_type] = new_record
         data[level_id] = level_data
 
-    data = {k: data[k] for k in sorted(data.keys())}
-
-    _write_demo_data(yaml, data)
+    if not unchanged:
+        data = {k: data[k] for k in sorted(data.keys())}
+        _write_demo_data(yaml, data)
 
     print()
     if previous_stats is not None:
@@ -308,6 +332,10 @@ def save_demo(
     else:
         print(f"Highscore: {score_decimal:.3f}")
         print(f"Lead over 0th: {lead:.3f}")
+    if unchanged:
+        print("Same run; nothing changed. Not saving.")
+    elif same_run:
+        print("Same run; updated metadata or statistics.")
     return True
 
 
