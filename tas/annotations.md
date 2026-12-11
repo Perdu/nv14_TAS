@@ -828,18 +828,18 @@ Branch 9: attempt at starting with a cj
 Branch 8: alt route on the left
 
 # 20-4
-rerecords: 460
+rerecords: 479
 
 
 
 # 21-0
-rerecords: 1887
+rerecords: 1928
 
 Branch 9: pj for the first switch, slightly slower
 Branch 8: slope ceiling push after switch then bbbwj (too low to reach subsequent bb)
 
 # 21-1
-rerecords: 988
+rerecords: 1012
 
 
 
@@ -849,9 +849,12 @@ rerecords: 315
 Branch 9: double thwump bwj
 
 # 21-3
-rerecords: 332
+rerecords: 434
 
 bbcd at start is 1f slower
+
+Branch 9: attempt at alt route
+Branch 8: attempt at alt route with triple
 
 # 21-4
 rerecords: 409
@@ -862,7 +865,7 @@ Branch 8: spliced to reach wall earlier, 1f slower
 To optimise this, we would need to get detected as left as possible while still maintaining speed until we cross the laser path. This is a complex condition which I don't know how to tackle and may already be optimised.
 
 # 22-0
-rerecords: 723
+rerecords: 726
 
 
 
@@ -877,19 +880,20 @@ rerecords: 1148
 Branch 9: attempt at getting the switch through the door
 
 # 22-3
-rerecords: 2399
+rerecords: 2460
 
 Branch 8: Double cj start (not high enough to avoid wj)
 
 Branch 9: using TRO's landing with no wallslide
 
 # 22-4
-rerecords: 856
+rerecords: 941
 
-
+Branch 9: route without drone 4 detection at the bottom
+Branch 5/6: drone1
 
 # 23-0
-rerecords: 221
+rerecords: 223
 
 
 
@@ -946,7 +950,7 @@ rerecords: 885
 
 
 # 25-0
-rerecords: 435
+rerecords: 445
 
 
 
@@ -1977,9 +1981,10 @@ Branch 7: first manual TAS
 Branch 6: best upwards thwump push, unfortunately too good
 
 # 57-4
-rerecords: 0
+rerecords: 113
 
-
+Branch 9: triple bb
+Branch 8: using the bb in an unusual way
 
 # 58-0
 rerecords: 1257
@@ -2107,14 +2112,14 @@ rerecords: 0
 
 
 # 62-1
-rerecords: 0
+rerecords: 15
 
-
+Branch 9: starting right
 
 # 62-2
-rerecords: 0
+rerecords: 31
 
-
+Branch 9: rta route
 
 # 62-3
 rerecords: 197
@@ -2137,7 +2142,7 @@ rerecords: 0
 
 
 # 63-2
-rerecords: 0
+rerecords: 6
 
 
 
@@ -2191,7 +2196,7 @@ rerecords: 639
 running back across the bottom and cj to door is slower
 
 # 65-1
-rerecords: 0
+rerecords: 14
 
 
 
@@ -2221,7 +2226,7 @@ rerecords: 414
 
 
 # 66-2
-rerecords: 0
+rerecords: 47
 
 
 
@@ -3195,4 +3200,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 280634
+# Total rerecords: 281207
