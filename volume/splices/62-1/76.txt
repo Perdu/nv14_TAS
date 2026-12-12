@@ -1,0 +1,11 @@
+[local]
+search = "population"
+target_frame = 86
+range = "0:86"
+simulate-enemies = true
+objective = "min-vy"
+target_region = "441:481,327:347"
+# require-interaction = ["testdoor:0"]
+velocity-frames = "60:80"
+
+
