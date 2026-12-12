@@ -38,9 +38,10 @@ typedef struct nv14_endpoint_plan {
     size_t jump_start, jump_end;
     nv14_endpoint_jump prefix_jump;
     /* Each selected drone must transition to PREFIRE or begin chasing during
-       [drone_start,drone_end]. Indices are serialized level load indices. */
+       [drone_starts[i],drone_ends[i]]. Indices are serialized level load indices. */
     uint32_t *required_drones;
-    size_t required_drone_count, drone_start, drone_end;
+    size_t required_drone_count;
+    size_t *drone_starts, *drone_ends;
     /* Floor guard activation is the idle->chasing transition. */
     uint32_t *required_guards;
     size_t required_guard_count, guard_start, guard_end;

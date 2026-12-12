@@ -109,7 +109,7 @@ nv14_status nv14_endpoint_scan(
     int ambiguous = 0, overflow = 0;
     if (!p || !prefix || !out || !inputs || p->target_frame >= input_count ||
         prefix->frame > p->target_frame + 1 || (p->target_count && !out->events) ||
-        (p->required_drone_count && (!out->drone_frames || !p->required_drones)) ||
+        (p->required_drone_count && (!out->drone_frames || !p->required_drones || !p->drone_starts || !p->drone_ends)) ||
         (p->required_guard_count && (!out->guard_frames || !p->required_guards)) ||
         (p->forbidden_drone_count && (!out->forbidden_drone_frames || !p->forbidden_drones)))
         return NV14_STATUS_INVALID_ARGUMENT;
@@ -172,9 +172,9 @@ nv14_status nv14_endpoint_scan(
         nv14_step_result step;
         /* Cache only the two scalar detection signals for unsatisfied drones.
            The source drone's targeting thinker can run inside this tick. */
-        if (seen_drones && frame >= p->drone_start && frame <= p->drone_end) {
+        if (seen_drones) {
             for (size_t i = 0; i < p->required_drone_count; ++i) {
-                if (seen_drones[i] >= 0) continue;
+                if (seen_drones[i] >= 0 || frame < p->drone_starts[i] || frame > p->drone_ends[i]) continue;
                 status = nv14_objects_drones_snapshot(state, p->required_drones[i], &before[i]);
                 if (status != NV14_STATUS_OK) goto done;
             }
@@ -207,11 +207,10 @@ nv14_status nv14_endpoint_scan(
                     seen_guards[i] = (int64_t)frame;
             }
         }
-        if (status == NV14_STATUS_OK && before &&
-            frame >= p->drone_start && frame <= p->drone_end) {
+        if (status == NV14_STATUS_OK && before) {
             for (size_t i = 0; i < p->required_drone_count; ++i) {
                 nv14_drone_snapshot after;
-                if (seen_drones[i] >= 0) continue;
+                if (seen_drones[i] >= 0 || frame < p->drone_starts[i] || frame > p->drone_ends[i]) continue;
                 status = nv14_objects_drones_snapshot(state, p->required_drones[i], &after);
                 if (status != NV14_STATUS_OK) break;
                 if ((before[i].mode == 0 && after.mode == 1) ||
@@ -278,7 +277,7 @@ nv14_status nv14_endpoint_scan(
         for (size_t i = 0; i < p->required_drone_count; ++i) {
             if (seen_drones[i] < 0) {
                 ++rank.missing;
-                if (frame >= p->drone_end) rank.exhausted = 1;
+                if (frame >= p->drone_ends[i]) rank.exhausted = 1;
             }
         }
         for (size_t i = 0; i < p->required_guard_count; ++i) {

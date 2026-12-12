@@ -1338,7 +1338,7 @@ def backend_info():
         "compact_visual_capture": 1,
         # API 4 adds circular arrival geometry to the compiled endpoint plan.
         # The altered struct and constructor require a native rebuild.
-        "population_endpoint_api": 5,
+        "population_endpoint_api": 6,
         "implementation": "cython-unified-native",
         "strict_fp": bool(nv14_wrapper_strict_fp()),
         "complete_step_capability": NV14_CAP_COMPLETE_STEP,
@@ -4221,7 +4221,9 @@ cdef extern from "nv14_endpoint.h":
         size_t jump_start, jump_end
         nv14_endpoint_jump prefix_jump
         uint32_t *required_drones
-        size_t required_drone_count, drone_start, drone_end
+        size_t required_drone_count
+        size_t *drone_starts
+        size_t *drone_ends
         uint32_t *required_guards
         size_t required_guard_count, guard_start, guard_end
         uint32_t *forbidden_drones
@@ -4469,7 +4471,7 @@ cdef class NativeEndpointPlan:
                  jump_region=None, jump_frames=None,
                  required_drones=(), drone_frames=None,
                  required_guards=(), guard_frames=None,
-                 forbidden_drones=(), no_drone_frames=None):
+                 forbidden_drones=(), no_drone_frames=None, drone_requirements=()):
         cdef Py_ssize_t i
         cdef size_t cursor = 0
         cdef nv14_endpoint_group *group
@@ -4521,20 +4523,28 @@ cdef class NativeEndpointPlan:
         required_drones = tuple(required_drones)
         if drone_frames is not None and not required_drones:
             raise ValueError("drone detection frames require a drone")
+        drone_requirements = tuple(drone_requirements)
         if required_drones:
+            if drone_requirements:
+                raise ValueError("cannot mix timed and shared drone requirements")
             if drone_frames is None: drone_frames = (0, target_frame)
-            if len(drone_frames) != 2:
-                raise ValueError("drone detection frames need two bounds")
-            _as_size(drone_frames[0], &self._plan.drone_start, "drone start")
-            _as_size(drone_frames[1], &self._plan.drone_end, "drone end")
-            if self._plan.drone_start > self._plan.drone_end or self._plan.drone_end > self._plan.target_frame:
-                raise ValueError("drone detection frames outside endpoint")
-            self._plan.required_drone_count = len(required_drones)
-            self._plan.required_drones = <uint32_t *>_checked_alloc(len(required_drones), sizeof(uint32_t), "drone requirements")
-            for i in range(len(required_drones)):
-                if not isinstance(required_drones[i], int) or required_drones[i] < 0 or required_drones[i] > 0xffffffff:
+            drone_requirements = tuple((index, drone_frames) for index in required_drones)
+        if drone_requirements:
+            self._plan.required_drone_count = len(drone_requirements)
+            self._plan.required_drones = <uint32_t *>_checked_alloc(len(drone_requirements), sizeof(uint32_t), "drone requirements")
+            self._plan.drone_starts = <size_t *>_checked_alloc(len(drone_requirements), sizeof(size_t), "drone starts")
+            self._plan.drone_ends = <size_t *>_checked_alloc(len(drone_requirements), sizeof(size_t), "drone ends")
+            for i in range(len(drone_requirements)):
+                index, interval = drone_requirements[i]
+                if not isinstance(index, int) or index < 0 or index > 0xffffffff:
                     raise ValueError("invalid drone load index")
-                self._plan.required_drones[i] = required_drones[i]
+                if len(interval) != 2:
+                    raise ValueError("drone detection frames need two bounds")
+                _as_size(interval[0], &self._plan.drone_starts[i], "drone start")
+                _as_size(interval[1], &self._plan.drone_ends[i], "drone end")
+                if self._plan.drone_starts[i] > self._plan.drone_ends[i] or self._plan.drone_ends[i] > self._plan.target_frame:
+                    raise ValueError("drone detection frames outside endpoint")
+                self._plan.required_drones[i] = index
         required_guards = tuple(required_guards)
         if guard_frames is not None and not required_guards:
             raise ValueError("floorguard detection frames require a floorguard")
@@ -4602,6 +4612,8 @@ cdef class NativeEndpointPlan:
         PyMem_Free(self._plan.avoided)
         PyMem_Free(self._plan.targets)
         PyMem_Free(self._plan.required_drones)
+        PyMem_Free(self._plan.drone_starts)
+        PyMem_Free(self._plan.drone_ends)
         PyMem_Free(self._plan.required_guards)
         PyMem_Free(self._plan.forbidden_drones)
 

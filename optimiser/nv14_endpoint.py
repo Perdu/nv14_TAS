@@ -91,6 +91,8 @@ class EndpointGoal:
     # Optional inclusive frames over which to maximize/minimize a primary
     # velocity score. Without it, velocity is scored at target_frame only.
     velocity_frames: tuple[int, int] | None = None
+    # Independent (serialized load index, inclusive interval) requirements.
+    required_drone_events: tuple[tuple[int, tuple[int, int]], ...] = ()
 
     def __post_init__(self) -> None:
         if isinstance(self.target_frame, bool) or not isinstance(self.target_frame, int) or self.target_frame < 0:
@@ -228,6 +230,18 @@ class EndpointGoal:
                 raise ValueError("require-drone-detection-frames must be inclusive bounds within target-frame")
             object.__setattr__(self, "require_drone_detection_frames", tuple(interval))
         object.__setattr__(self, "required_drone_detections", drones)
+        if self.required_drone_events and drones:
+            raise ValueError("use either timed drone requirements or legacy shared drone frames")
+        events = []
+        for index, interval in self.required_drone_events:
+            interval = tuple(interval)
+            if type(index) is not int or index < 0:
+                raise ValueError("drone requirement needs a non-negative load index")
+            if (len(interval) != 2 or any(type(v) is not int for v in interval)
+                    or not 0 <= interval[0] <= interval[1] <= self.target_frame):
+                raise ValueError("drone requirement frames must be inclusive bounds within target-frame")
+            events.append((index, interval))
+        object.__setattr__(self, "required_drone_events", tuple(events))
         guards = tuple(self.required_floorguard_detections)
         if len(guards) != len(set(guards)) or any(type(v) is not int or v < 0 for v in guards):
             raise ValueError("require-floorguard-detection needs distinct non-negative floorguard load indices")
@@ -254,6 +268,12 @@ class EndpointGoal:
         object.__setattr__(self, "forbidden_drone_detections", forbidden)
         object.__setattr__(self, "required_interactions", tuple(self.required_interactions))
         object.__setattr__(self, "avoided_interactions", tuple(self.avoided_interactions))
+
+    @property
+    def drone_requirements(self) -> tuple[tuple[int, tuple[int, int]], ...]:
+        """One independent acquisition predicate per drone and interval."""
+        return self.required_drone_events or tuple(
+            (index, self.require_drone_detection_frames) for index in self.required_drone_detections)
 
     @property
     def is_earliest(self) -> bool:
@@ -398,10 +418,6 @@ class EndpointEvaluator:
             prefix_frame = min(prefix_frame, goal.no_drone_detection_frames[0])
         if goal.required_floorguard_detections:
             prefix_frame = min(prefix_frame, goal.require_floorguard_detection_frames[0])
-        if goal.required_drone_detections:
-            # Events in an immutable prefix still matter. Re-scan starting at
-            # the first allowed detection tick so prefix caching cannot erase them.
-            prefix_frame = min(prefix_frame, goal.require_drone_detection_frames[0])
         if goal.is_earliest:
             prefix_frame = min(prefix_frame, goal.arrival_start)
         if goal.velocity_frames is not None:
@@ -409,6 +425,9 @@ class EndpointEvaluator:
         # Keep the caller's immutable-input boundary even if scanning an
         # earlier required jump forces the *simulation* cache further back.
         self._immutable_prefix_frame = prefix_frame
+        if goal.drone_requirements:
+            # Re-scan earlier detection ticks without making immutable inputs editable.
+            prefix_frame = min(prefix_frame, *(bounds[0] for _, bounds in goal.drone_requirements))
         if goal.required_jumps:
             # A requirement cannot be fulfilled before its first allowed tick;
             # preserve later immutable physics but never skip a possible jump.
@@ -417,12 +436,15 @@ class EndpointEvaluator:
             raise ValueError("cached prefix lies outside source_frames")
         self.prefix_frame = prefix_frame
         self._multiple_jumps = bool(goal.required_jumps)
-        if (goal.required_drone_detections or goal.forbidden_drone_detections
+        if (goal.drone_requirements or goal.forbidden_drone_detections
                 or goal.required_floorguard_detections) and not self.level.simulate_enemies:
             raise ValueError("enemy-detection conditions need simulate-enemies = true")
         self._prefix = self.level.initial_state()
         native = require_native()
         endpoint_api = native.backend_info().get("population_endpoint_api", 0)
+        if goal.required_drone_events and endpoint_api < 6:
+            raise RuntimeError("timed drone requirements need a rebuilt native extension: "
+                               "python3 build_native.py --force-cython --force")
         if endpoint_api < 5:
             # Thwump detection requires the new native interaction kind;
             # reject stale binaries rather than silently miss its events.
@@ -493,7 +515,7 @@ class EndpointEvaluator:
                 and goal.require_region is None
                 and goal.require_jump_region is None
                 and not goal.required_jumps
-                and not goal.required_drone_detections
+                and not goal.drone_requirements
                 and not goal.required_floorguard_detections
                 and not goal.forbidden_drone_detections):
             span = goal.target_frame + 1 - prefix_frame
@@ -554,6 +576,7 @@ class EndpointEvaluator:
             jump_region=goal.require_jump_region, jump_frames=goal.require_jump_frames,
             required_drones=goal.required_drone_detections,
             drone_frames=goal.require_drone_detection_frames,
+            **({"drone_requirements": goal.required_drone_events} if goal.required_drone_events else {}),
             required_guards=goal.required_floorguard_detections,
             guard_frames=goal.require_floorguard_detection_frames,
             forbidden_drones=goal.forbidden_drone_detections,
@@ -649,7 +672,7 @@ class EndpointEvaluator:
         else:
             error, region_distance, score = math.inf, math.inf, -math.inf
         missing_indices = tuple(index for index, event in enumerate(jump_events) if event is None)
-        missing_drones = tuple(i for i in range(len(goal.required_drone_detections))
+        missing_drones = tuple(i for i in range(len(goal.drone_requirements))
                                if i >= len(drone_detection_frames) or drone_detection_frames[i] is None)
         missing_guards = tuple(i for i in range(len(goal.required_floorguard_detections))
                                if i >= len(floorguard_detection_frames) or floorguard_detection_frames[i] is None)
@@ -723,7 +746,7 @@ class EndpointEvaluator:
                             max(goal.arrival_start-frame, 0) if goal.is_earliest
                             else max(goal.target_frame-frame, 0), -score)
             if (goal.interaction_target is not None or goal.require_jump_region is not None
-                    or self._multiple_jumps or goal.required_drone_detections or goal.required_floorguard_detections or goal.forbidden_drone_detections
+                    or self._multiple_jumps or goal.drone_requirements or goal.required_floorguard_detections or goal.forbidden_drone_detections
                     or goal.require_region is not None):
                 # States after the final possible interaction cannot repair the
                 # event's failed constraints. Keep its actual tick or an earlier
@@ -732,7 +755,7 @@ class EndpointEvaluator:
                              or (missing_jump and (any(frame >= goal.required_jumps[index].frames[1]
                                                      for index in missing_indices) if self._multiple_jumps
                                             else frame >= (goal.require_jump_frames or (0, goal.target_frame))[1]))
-                             or (bool(missing_drones) and frame >= goal.require_drone_detection_frames[1])
+                             or (any(frame >= goal.drone_requirements[i][1][1] for i in missing_drones))
                              or (bool(missing_guards) and frame >= goal.require_floorguard_detection_frames[1])
                              or bool(violated_drones)
                              or (missing_region and frame >= goal.require_region_frames[1]))
@@ -744,8 +767,8 @@ class EndpointEvaluator:
         niche = (*quantised, *contact, masks)
         if goal.interaction_target is not None:
             niche = (*niche, events, completed)
-        if goal.required_drone_detections:
-            niche = (*niche, tuple(i not in missing_drones for i in range(len(goal.required_drone_detections))))
+        if goal.drone_requirements:
+            niche = (*niche, tuple(i not in missing_drones for i in range(len(goal.drone_requirements))))
         if goal.required_floorguard_detections:
             niche = (*niche, tuple(i not in missing_guards for i in range(len(goal.required_floorguard_detections))))
         if goal.forbidden_drone_detections:
@@ -869,7 +892,7 @@ class EndpointEvaluator:
 
     def _drone_signals(self, state: Any) -> dict[int, tuple[int, bool]]:
         """Independent, read-only scene snapshots for reference verification."""
-        indices = (*self.goal.required_drone_detections, *self.goal.forbidden_drone_detections)
+        indices = (*(index for index, _ in self.goal.drone_requirements), *self.goal.forbidden_drone_detections)
         if not indices:
             return {}
         return {int(item["load_index"]): (int(item["mode"]), bool(item["chasing"]))
@@ -893,11 +916,8 @@ class EndpointEvaluator:
 
     def _record_drone_detections(self, frame: int, before: dict, after: dict,
                                  recorded: list[int | None]) -> None:
-        start, end = self.goal.require_drone_detection_frames
-        if frame < start or frame > end:
-            return
-        for i, load_index in enumerate(self.goal.required_drone_detections):
-            if recorded[i] is not None:
+        for i, (load_index, (start, end)) in enumerate(self.goal.drone_requirements):
+            if recorded[i] is not None or not start <= frame <= end:
                 continue
             old_mode, old_chasing = before[load_index]
             mode, chasing = after[load_index]
@@ -971,7 +991,7 @@ class EndpointEvaluator:
         """
         state = self._prefix.clone()
         recorded: list[tuple[int, float, float] | None] = [None] * len(self.goal.required_jumps)
-        detections: list[int | None] = [None] * len(self.goal.required_drone_detections)
+        detections: list[int | None] = [None] * len(self.goal.drone_requirements)
         guards: list[int | None] = [None] * len(self.goal.required_floorguard_detections)
         forbidden: list[int | None] = [None] * len(self.goal.forbidden_drone_detections)
         previous = self._interaction_snapshot(state) if self.goal.interaction_target is not None else None
@@ -1067,7 +1087,7 @@ class EndpointEvaluator:
             return self._exact_exit_proximity(self._evaluate_multiple_jumps(frames), frames)
         state = self._prefix.clone()
         if (not self.goal.scans_frames and self.goal.require_jump_region is None
-                and not self.goal.required_drone_detections
+                and not self.goal.drone_requirements
                 and not self.goal.required_floorguard_detections
                 and not self.goal.forbidden_drone_detections
                 and self.goal.require_region is None):
@@ -1083,7 +1103,7 @@ class EndpointEvaluator:
         best = None
         jump_event = self._prefix_jump
         visit_frame = self._prefix_region_visit
-        detections: list[int | None] = [None] * len(self.goal.required_drone_detections)
+        detections: list[int | None] = [None] * len(self.goal.drone_requirements)
         guards: list[int | None] = [None] * len(self.goal.required_floorguard_detections)
         forbidden: list[int | None] = [None] * len(self.goal.forbidden_drone_detections)
         dead = self._prefix_dead

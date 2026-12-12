@@ -2043,6 +2043,27 @@ def _coerce_config_value(
             return parse_splice_interactions(",".join(value))
         except argparse.ArgumentTypeError as exc:
             raise ValueError(str(exc)) from exc
+    if action.dest in ("require_drone_detection", "auto_require_drone_detection"):
+        values = value if isinstance(value, (list, tuple)) else [value]
+        result = []
+        for item in values:
+            if isinstance(item, Mapping):
+                if set(item) not in ({"drone", "frames"}, {"drones", "frames"}):
+                    raise ValueError("each require-drone-detection table needs drone (or drones) and frames")
+                selectors = item.get("drone", item.get("drones"))
+                if isinstance(selectors, str):
+                    selectors = [selectors]
+                if (not isinstance(selectors, (list, tuple)) or not selectors
+                        or any(not isinstance(v, str) or not v.strip() or "@" in v for v in selectors)):
+                    raise ValueError("drone selectors must be nonempty strings")
+                interval = _format_config_value_for_type(parse_drone_detection_frames, item["frames"])
+                if not isinstance(interval, str):
+                    raise ValueError("drone frames must be START:END or two integers")
+                start, end = parse_drone_detection_frames(interval)
+                result.extend(f"{selector}@{start}:{end}" for selector in selectors)
+            else:
+                result.append(_coerce_config_scalar(action, item, key=key))
+        return result
     if action.dest in ("require_jumps", "auto_require_jumps"):
         if not isinstance(value, (list, tuple)):
             raise ValueError(f"TOML key {key!r} must be an array of jump requirement tables")
@@ -3496,8 +3517,8 @@ def build_parser() -> argparse.ArgumentParser:
                          action="append", type=parse_required_jump_spec, default=[],
                          metavar="REGION@START:END", help="repeatable required actual jump (also TOML require-jumps list)")
     command.add_argument("--auto-require-drone-detection", "--require-drone-detection", modes=auto_modes,
-                         action="append", default=[], metavar="drone:INDEX",
-                         help="require the named drone to detect the player (repeatable)")
+                         action="append", default=[], metavar="drone:INDEX[@START:END]",
+                         help="require drone acquisition (repeatable, optional individual interval)")
     command.add_argument("--auto-require-floorguard-detection", "--require-floorguard-detection", modes=auto_modes,
                          action="append", default=[], metavar="floorguard:INDEX",
                          help="require a floor guard to start chasing the player (repeatable)")
@@ -3928,8 +3949,8 @@ def build_parser() -> argparse.ArgumentParser:
                          type=parse_required_jump_spec, default=[], metavar="REGION@START:END",
                          help="population only: repeatable actual jump constraints (also TOML require-jumps list)")
     command.add_argument("--require-drone-detection", modes=local_modes,
-                         action="append", default=[], metavar="drone:INDEX",
-                         help="population only: require named drone acquisition (repeatable)")
+                         action="append", default=[], metavar="drone:INDEX[@START:END]",
+                         help="population only: require drone acquisition (repeatable, optional individual interval)")
     command.add_argument("--require-floorguard-detection", modes=local_modes,
                          action="append", default=[], metavar="floorguard:INDEX",
                          help="population only: require floor guard to start chasing (repeatable)")
@@ -4676,8 +4697,8 @@ def _run_local_population(
             required_jumps=config.required_jumps,
             require_region=config.require_region,
             require_region_frames=config.require_region_frames,
-            required_drone_detections=_resolve_drone_detection(level, config.require_drone_detection),
-            require_drone_detection_frames=config.require_drone_detection_frames,
+            **_drone_goal_kwargs(level, config.require_drone_detection,
+                                 config.require_drone_detection_frames),
             required_floorguard_detections=_resolve_floorguard_detection(level, config.require_floorguard_detection),
             require_floorguard_detection_frames=config.require_floorguard_detection_frames,
             forbidden_drone_detections=_resolve_drone_detection(level, config.no_drone_detection, option="no-drone-detection"),
@@ -4909,6 +4930,21 @@ def _resolve_drone_detection(level, selectors: Sequence[str], *, option: str = "
     return tuple(result)
 
 
+def _drone_goal_kwargs(level, selectors: Sequence[str], shared_frames) -> dict:
+    """Resolve legacy selectors or individual SELECTOR@START:END predicates."""
+    if not any("@" in selector for selector in selectors):
+        return {"required_drone_detections": _resolve_drone_detection(level, selectors),
+                "require_drone_detection_frames": shared_frames}
+    if shared_frames is not None or any("@" not in selector for selector in selectors):
+        raise ValueError("cannot combine timed drone requirements with legacy shared drone detection frames or selectors")
+    events = []
+    for spec in selectors:
+        selector, interval = spec.split("@", 1)
+        index, = _resolve_drone_detection(level, (selector,))
+        events.append((index, parse_drone_detection_frames(interval)))
+    return {"required_drone_events": tuple(events)}
+
+
 def _resolve_floorguard_detection(level, selectors: Sequence[str]) -> tuple[int, ...]:
     """Resolve floorguard:N using type-4 serialized object order."""
     if not selectors:
@@ -4994,8 +5030,8 @@ def _auto_goal_from_options(level: Level, replay_frames: Sequence[InputFrame],
         required_jumps=tuple(args.auto_require_jumps),
         require_region=args.auto_require_region,
         require_region_frames=args.auto_require_region_frames,
-        required_drone_detections=_resolve_drone_detection(level, args.auto_require_drone_detection),
-        require_drone_detection_frames=args.auto_require_drone_detection_frames,
+        **_drone_goal_kwargs(level, args.auto_require_drone_detection,
+                                 args.auto_require_drone_detection_frames),
         required_floorguard_detections=_resolve_floorguard_detection(level, args.auto_require_floorguard_detection),
         require_floorguard_detection_frames=args.auto_require_floorguard_detection_frames,
         forbidden_drone_detections=_resolve_drone_detection(level, args.auto_no_drone_detection, option="no-drone-detection"),
@@ -7421,10 +7457,10 @@ def main() -> None:
                 required_jumps=tuple(args.auto_require_jumps),
                 require_region=args.auto_require_region,
                 require_region_frames=args.auto_require_region_frames,
-                required_drone_detections=_resolve_drone_detection(level, args.auto_require_drone_detection),
-                require_drone_detection_frames=args.auto_require_drone_detection_frames,
-        required_floorguard_detections=_resolve_floorguard_detection(level, args.auto_require_floorguard_detection),
-        require_floorguard_detection_frames=args.auto_require_floorguard_detection_frames,
+                **_drone_goal_kwargs(level, args.auto_require_drone_detection,
+                                     args.auto_require_drone_detection_frames),
+                required_floorguard_detections=_resolve_floorguard_detection(level, args.auto_require_floorguard_detection),
+                require_floorguard_detection_frames=args.auto_require_floorguard_detection_frames,
                 forbidden_drone_detections=_resolve_drone_detection(level, args.auto_no_drone_detection, option="no-drone-detection"),
                 no_drone_detection_frames=args.auto_no_drone_detection_frames,
                 survive_after_goal=getattr(args, "auto_survive_after_goal", 0),

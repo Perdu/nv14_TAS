@@ -422,3 +422,31 @@ All listed conditions must be satisfied by actual successful jumps.
 The same file can be imported into Auto with `--goal-config`.
 Legacy `require-jump-region`/`require-jump-frames` remains supported.
 Do not combine the legacy singular option with `require-jumps`.
+
+### Multiple drone-detection requirements for one endpoint
+
+Each array-of-tables entry specifies a drone selector (or a list of selectors)
+and its own zero-based inclusive frame interval. All requirements must be met.
+For example, in a Local population splice with `simulate-enemies = true`:
+
+```toml
+[[local.require-drone-detection]]
+drone = "drone:0"
+frames = "315:328"
+
+[[local.require-drone-detection]]
+drones = ["drone:1", "drone:2"]
+frames = [330, 350]
+```
+
+A detection is a new acquisition (transition to PREFIRE or start of chasing),
+not simply remaining in the detected state. The same drone may appear in
+multiple entries; disjoint intervals require separate acquisitions, while a
+single acquisition can satisfy overlapping intervals. Bounds must be within
+`target-frame`. This also works for named splices, Auto `--goal-config`, and
+`[[goal.require-drone-detection]]`. The equivalent CLI syntax is repeatable
+`--require-drone-detection drone:0@315:328`.
+
+The legacy `require-drone-detection = ["drone:0", "drone:1"]` plus
+`require-drone-detection-frames` remains supported, but must not be mixed with
+individually timed requirements in the same goal. `no-drone-detection` is unchanged.
