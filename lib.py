@@ -240,7 +240,7 @@ def save_demo(
             saved_score = int(str(existing_record["time"]).split()[0])
             previous_difference = score_diff - saved_score
             previous_stats = (
-                f"Previous: Difference with 0th: {previous_difference} f "
+                f"Previous: Difference with 0th: -{previous_difference} f "
                 f"({previous_difference * 0.025:.3f}), distance to door: {previous_distance}"
             )
             if saved_score < number_of_frames or (
@@ -328,7 +328,7 @@ def save_demo(
     if previous_stats is not None:
         print(previous_stats)
     if score_type == "Speedrun":
-        print(f"Difference with 0th: {difference} f ({diff_s:.3f}), distance to door: {distance_to_door}")
+        print(f"Difference with 0th: -{difference} f ({diff_s:.3f}), distance to door: {distance_to_door}")
     else:
         print(f"Highscore: {score_decimal:.3f}")
         print(f"Lead over 0th: {lead:.3f}")
