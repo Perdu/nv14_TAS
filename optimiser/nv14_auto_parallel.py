@@ -2448,6 +2448,7 @@ def _auto_checkpoint_identity(
     requested_runs: int,
     stagnation_runs: int,
     level_identifier: str | None,
+    stagnation_on_any_gain: bool = False,
 ) -> dict[str, object]:
     level_source = getattr(level, "source_level_string", None)
     if not isinstance(level_source, str) or not level_source:
@@ -2468,6 +2469,8 @@ def _auto_checkpoint_identity(
         "stagnation_runs": stagnation_runs,
         "workers": worker_count,
     }
+    if stagnation_on_any_gain:
+        configuration["stagnation_on_any_gain"] = True
     return {
         "optimiser_version": OPTIMISER_VERSION,
         "optimiser_build_sha256": optimiser_build_hash(),
@@ -3037,6 +3040,7 @@ def optimise_autonomous_campaign(
     workers: int = 0,
     runs: int = 1,
     stagnation_runs: int = 0,
+    stagnation_on_any_gain: bool = False,
     progress: ProgressCallback | None = None,
     best_callback: BestCallback | None = None,
     status: StatusCallback | None = None,
@@ -3052,7 +3056,9 @@ def optimise_autonomous_campaign(
     ``workers=0`` selects up to eight available CPUs. ``runs=0`` repeats
     indefinitely until Ctrl+C. A positive ``stagnation_runs`` stops normally
     after that many consecutive committed rounds without a significant gain
-    under the objective/half-pixel rule.
+    under the objective/half-pixel rule. ``stagnation_on_any_gain=True``
+    instead resets on every strict improvement in the persisted outcome key,
+    including sub-half-pixel same-objective gains.
     Each completed round retains a half-worker minimum, plus one survivor for
     each competitive distinct splice niche up to one survivor per worker.
     Exact replay, recipient and breeding-family controls preserve route breadth.
@@ -3092,6 +3098,7 @@ def optimise_autonomous_campaign(
             requested_runs=runs,
             stagnation_runs=stagnation_runs,
             level_identifier=level_identifier,
+            stagnation_on_any_gain=stagnation_on_any_gain,
         )
     )
 
@@ -3294,6 +3301,30 @@ def optimise_autonomous_campaign(
         else resume_state.stagnation_outcome_key
     )
 
+    gain_description = ("a global-best gain" if stagnation_on_any_gain
+                        else "a significant global-best gain")
+
+    def update_stagnation(outcome_key: tuple[int | float, ...]) -> None:
+        nonlocal consecutive_stagnant_rounds, last_improvement_round
+        nonlocal stagnation_outcome_key
+        previous_key = stagnation_outcome_key
+        improved = (outcome_key < previous_key if stagnation_on_any_gain
+                    else _significant_stagnation_improvement(previous_key, outcome_key))
+        if improved:
+            consecutive_stagnant_rounds = 0
+            last_improvement_round = completed_runs
+        else:
+            consecutive_stagnant_rounds += 1
+        stagnation_outcome_key = outcome_key
+        if status is not None and stagnation_runs > 0:
+            reason = ("global best improved; counter reset" if improved else
+                      "no counter-resetting global-best gain")
+            status(
+                f"[auto:stagnation] round {completed_runs}: {reason}; "
+                f"stagnant {consecutive_stagnant_rounds}/{stagnation_runs}; "
+                f"outcome {previous_key} -> {outcome_key}"
+            )
+
     if run_limit is not None and completed_runs >= run_limit:
         if status is not None and resume_state is not None:
             status(
@@ -3320,7 +3351,7 @@ def optimise_autonomous_campaign(
             status(
                 f"[auto:stagnation] restored campaign has already reached "
                 f"the limit of {stagnation_runs} consecutive round(s) "
-                "without a significant global-best gain"
+                f"without {gain_description}"
             )
         return _compose_campaign_result(
             initial,
@@ -3576,14 +3607,7 @@ def optimise_autonomous_campaign(
             )
             serial_survivor = population_selection.survivors[0]
             current_outcome_key = auto_result_outcome_key(current)
-            if _significant_stagnation_improvement(
-                stagnation_outcome_key, current_outcome_key
-            ):
-                consecutive_stagnant_rounds = 0
-                last_improvement_round = completed_runs
-            else:
-                consecutive_stagnant_rounds += 1
-            stagnation_outcome_key = current_outcome_key
+            update_stagnation(current_outcome_key)
             if checkpoint_file is not None:
                 assert checkpoint_identity is not None
                 _write_auto_campaign_checkpoint(
@@ -3627,7 +3651,7 @@ def optimise_autonomous_campaign(
                     status(
                         f"[auto:stagnation] stopping after "
                         f"{consecutive_stagnant_rounds} consecutive "
-                        "completed round(s) without a significant global-best gain"
+                        f"completed round(s) without {gain_description}"
                     )
                 break
             run_index += 1
@@ -4720,14 +4744,7 @@ def optimise_autonomous_campaign(
                 durable_mutations = committed_round_best.mutations
             completed_runs += 1
             durable_outcome_key = auto_result_outcome_key(durable_current)
-            if _significant_stagnation_improvement(
-                stagnation_outcome_key, durable_outcome_key
-            ):
-                consecutive_stagnant_rounds = 0
-                last_improvement_round = completed_runs
-            else:
-                consecutive_stagnant_rounds += 1
-            stagnation_outcome_key = durable_outcome_key
+            update_stagnation(durable_outcome_key)
             if checkpoint_file is not None:
                 assert checkpoint_identity is not None
                 _write_auto_campaign_checkpoint(
@@ -4793,7 +4810,7 @@ def optimise_autonomous_campaign(
                     status(
                         f"[auto:stagnation] stopping after "
                         f"{consecutive_stagnant_rounds} consecutive "
-                        "completed round(s) without a significant global-best gain"
+                        f"completed round(s) without {gain_description}"
                     )
                 break
 

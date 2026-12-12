@@ -3317,7 +3317,8 @@ def build_parser() -> argparse.ArgumentParser:
                          metavar="N",
                          help="named multi-splicer: stop each whole-run Auto pass "
                               "after N consecutive stagnant rounds, both between "
-                              "splice rounds and after the final merge (default: 5)")
+                              "splice rounds and after the final merge (default: 5); "
+                              "every strict global-best gain resets the counter")
     command.add_argument("--splice-merge-verbose", dest="auto_splice_merge_verbose",
                          modes=auto_modes, action="store_true",
                          help="log every merge pairing/rejection (default: compact progress and saved gains)")
@@ -5382,6 +5383,7 @@ def _run_inter_round_multisplicer_auto(
                   f"{len(best)}-frame completion; "
                   f"simulate-enemies={str(getattr(level, 'simulate_enemies', False)).lower()}; "
                   f"{args.auto_splice_global_auto_stagnation_rounds} stagnant rounds; "
+                  f"reset on any global-best gain; "
                   f"no fixed round cap; workers {args.workers or 'auto'}"), flush=True)
     published = 0
     winner = best
@@ -5409,6 +5411,7 @@ def _run_inter_round_multisplicer_auto(
             return
         _write_result(source, output_path, replay_output_path,
                       encode_complex_replay(packed))
+        previous_key = best_key
         best_key = key
         published += 1
         winner = packed
@@ -5420,7 +5423,9 @@ def _run_inter_round_multisplicer_auto(
                               + ", ".join(repr(name) for name in promoted)),
                       flush=True)
         _print_best_line(message(f"new verified absolute best: "
-                                 f"{len(packed)} frames; saved"), color=color)
+                                 f"{len(packed)} frames; exit distance "
+                                 f"{previous_key[2]:.12g} -> {key[2]:.12g} px; saved"),
+                         color=color)
 
     def progress(update: AutoProgress) -> None:
         if update.phase == "baseline":
@@ -5430,6 +5435,7 @@ def _run_inter_round_multisplicer_auto(
     campaign = optimise_autonomous_campaign(
         level, best, config, workers=args.workers,
         runs=0, stagnation_runs=args.auto_splice_global_auto_stagnation_rounds,
+        stagnation_on_any_gain=True,
         progress=progress,
         best_callback=publish, status=lambda line: print(message(line), flush=True),
         level_identifier=level_identifier)

@@ -66,7 +66,8 @@ def test_global_auto_stagnation_rounds_passes_to_inter_round_and_final_campaign(
     observed = []
 
     def campaign(level, body, config, **kwargs):
-        observed.append((kwargs['runs'], kwargs['stagnation_runs']))
+        observed.append((kwargs['runs'], kwargs['stagnation_runs'],
+                         kwargs['stagnation_on_any_gain']))
         return SimpleNamespace(result=SimpleNamespace(
             best=AutoCandidate((*body, InputFrame()), _test_eval(body), 'same')),
             completed_runs=3, interrupted=False)
@@ -78,7 +79,7 @@ def test_global_auto_stagnation_rounds_passes_to_inter_round_and_final_campaign(
             source=SimpleNamespace(), output_path=tmp_path / 'best.ltm',
             replay_output_path=None, level_identifier='55-4', color=False,
             round_number=1, final_pass=final)
-    assert observed == [(0, 3), (0, 3)]
+    assert observed == [(0, 3, True), (0, 3, True)]
 
 
 def test_inter_round_auto_campaign_is_unbounded_five_stagnant_and_full_replay(monkeypatch, tmp_path):
@@ -118,6 +119,37 @@ def test_inter_round_auto_campaign_is_unbounded_five_stagnant_and_full_replay(mo
     assert len(seen) == 1 and seen[0][0] == frames
     assert len(written) == 1
     assert len(cli.editable_frames(cli.decode_complex_replay(written[0]).frames)) == 9
+
+
+@pytest.mark.parametrize("final_pass", [False, True])
+def test_global_auto_publishes_subpixel_same_frame_gain(monkeypatch, tmp_path, capsys, final_pass):
+    body = (InputFrame(right=True),) * 10
+    improved = (InputFrame(left=True),) + body[1:]
+    written = []
+
+    def evaluate(_level, frames):
+        return _test_eval(frames, distance=9.9 if tuple(frames) == improved else 10.0)
+
+    monkeypatch.setattr(cli, "evaluate_replay_with_sentinel", evaluate)
+    monkeypatch.setattr(cli, "verify_trimmed_replay",
+                        lambda level, frames, **kwargs: evaluate(level, frames))
+    monkeypatch.setattr(cli, "_write_result", lambda *a: written.append(a[-1]))
+
+    def campaign(level, frames, config, **kwargs):
+        assert kwargs["stagnation_on_any_gain"] is True
+        candidate = AutoCandidate((*improved, InputFrame()), evaluate(level, improved), "test")
+        kwargs["best_callback"](candidate)
+        return SimpleNamespace(result=SimpleNamespace(best=candidate),
+                               completed_runs=9, interrupted=False)
+
+    monkeypatch.setattr(cli, "optimise_autonomous_campaign", campaign)
+    winner = cli._run_inter_round_multisplicer_auto(
+        object(), [body], args=_args(), source=SimpleNamespace(),
+        output_path=tmp_path / "best.ltm", replay_output_path=None,
+        level_identifier="55-4", color=False, round_number=1, final_pass=final_pass)
+    assert winner == improved
+    assert len(written) == 1
+    assert "10 frames; exit distance 10 -> 9.9 px; saved" in capsys.readouterr().out
 
 
 def test_inter_round_auto_skips_uncompleted_stage_only_candidates(monkeypatch, tmp_path, capsys):

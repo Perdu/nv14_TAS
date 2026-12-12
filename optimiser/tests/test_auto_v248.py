@@ -969,6 +969,68 @@ def test_v305_parallel_stagnation_limit_stops_after_committed_rounds(
     )
 
 
+@pytest.mark.parametrize("workers", [1, 2])
+@pytest.mark.parametrize("any_gain, expected_rounds", [(False, 6), (True, 9)])
+def test_global_auto_small_saved_gain_restarts_five_round_patience(
+    monkeypatch, workers, any_gain, expected_rounds,
+):
+    """A 0.1px gain in round 4 must buy five more rounds for Global Auto."""
+    generation = 0
+    messages = []
+    published = []
+    real_worker = parallel._run_auto_worker
+
+    def run_worker(task):
+        nonlocal generation
+        generation = task.run_index
+        return real_worker(task)
+
+    def fake_search(level, frames, config, *, progress=None, best_callback=None):
+        nonlocal generation
+        if config.iterations == 0:
+            return _result(410, 10.0, seed=config.seed)
+        if workers == 1:
+            generation += 1
+        result = _result(
+            409, 9.9 if generation >= 4 else 10.0,
+            marker=InputFrame(right=generation >= 4),
+            baseline_tick=len(frames), seed=config.seed, iterations=config.iterations,
+        )
+        if best_callback is not None:
+            best_callback(result.best)
+        return result
+
+    def no_splice_plans(*args, **kwargs):
+        observer = kwargs.get("anchor_runs_observer")
+        if observer is not None:
+            observer(())
+        return ()
+
+    monkeypatch.setattr(parallel, "ProcessPoolExecutor", _SteppedPool)
+    monkeypatch.setattr(parallel, "wait", _stepped_wait)
+    monkeypatch.setattr(parallel, "optimise_autonomous", fake_search)
+    monkeypatch.setattr(parallel, "_run_auto_worker", run_worker)
+    monkeypatch.setattr(parallel, "find_splice_section_plans", no_splice_plans)
+
+    campaign = parallel.optimise_autonomous_campaign(
+        object(), (InputFrame(),) * 410, AutoConfig(iterations=1, seed=29),
+        workers=workers, runs=0, stagnation_runs=5,
+        stagnation_on_any_gain=any_gain, search=fake_search,
+        status=messages.append, best_callback=published.append,
+    )
+    assert not campaign.interrupted
+    assert campaign.completed_runs == expected_rounds
+    assert campaign.result.finish_tick == 409
+    assert campaign.result.best.evaluation.pre_finish_exit_distance == 9.9
+    assert any(candidate.evaluation.pre_finish_exit_distance == 9.9
+               for candidate in published)
+    round_four = next(line for line in messages
+                      if line.startswith("[auto:stagnation] round 4:"))
+    assert ("stagnant 0/5" if any_gain else "stagnant 3/5") in round_four
+    assert "(0, 409, 10.0) -> (0, 409, 9.9)" in round_four
+    assert messages[-1].startswith("[auto:stagnation] stopping after 5")
+
+
 class _RunningSteppedPool(_SteppedPool):
     """Harness whose submitted work has already entered Future.RUNNING."""
 
