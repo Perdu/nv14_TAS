@@ -3360,6 +3360,8 @@ def optimise_user_splices(
                         f"backend calls {calls}; evaluations {used}; "
                         f"early exits {exits}" + (f" ({reasons})" if reasons else "")
                         + (f"; other zero-eval calls {unexplained}" if unexplained else "")
+                        + (f"; cycle stop: {seed_diagnostics['hybrid_stagnation_stop']} stagnant cycles"
+                           if seed_diagnostics.get("hybrid_stagnation_stop") else "")
                         + f"; stage-best updates {temp_gains-seed_updates_before}")
             if progress:
                 progress(f"[auto:user-splice:stage] round {round_no+1} "

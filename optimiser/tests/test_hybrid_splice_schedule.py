@@ -394,3 +394,66 @@ def test_fast_resets_after_improvement_but_stops_after_first_stagnant_cycle():
                                 local_search=search)
     assert calls == 4
     assert [backend for backend, _ in seen] == ['endpoint-auto', 'local'] * 2
+
+
+@pytest.mark.parametrize('mode', ('hybrid', 'hybrid-restart', 'hybrid-local-control'))
+@pytest.mark.parametrize('flag', ('--cycles', '--hybrid-cycles',
+                                  '--splice-hybrid-cycles', '--auto-splice-hybrid-cycles'))
+def test_explicit_cycle_budget_ignores_inherited_stopping_rules(tmp_path, mode, flag):
+    from nv14_splice_backend import splice_config_for_round
+
+    settings = tmp_path / 'splices.toml'
+    settings.write_text('[multi-splicer]\nfiles=["199"]\n'
+                        f'search="{mode}"\n'
+                        'hybrid-cycles=8\nhybrid-stagnation-cycles=5\nspeed="vfast"\n')
+    args = parse_arguments(['auto', 'source.ltm', '--splice-config', str(settings),
+                            flag, '50'])
+    config = splice_config_for_round(RandomSpliceConfig(
+        search_backend=args.auto_splice_search,
+        hybrid_cycles=args.auto_splice_hybrid_cycles,
+        hybrid_stagnation_cycles=args.auto_splice_hybrid_stagnation_cycles,
+        splice_speed=args.auto_splice_speed, hybrid_local_rounds=3), 0)
+    diagnostics = {}
+    def search(*args, **kwargs):
+        return (), 1
+    _, used, calls = _search_stage(None, (10,), stage(), config, random.Random(7),
+                                    local_search=search, evaluator_factory=Evaluator,
+                                    diagnostics=diagnostics)
+    assert (used, calls, diagnostics['cycles']) == (100, 100, 50)
+    assert 'hybrid_stagnation_stop' not in diagnostics
+
+
+@pytest.mark.parametrize('extra, expected_cycles, expected_stagnation', [
+    ([], 8, 5),
+    (['--cycles', '50'], 50, 0),
+    (['--cycles', '50', '--splice-hybrid-stagnation-cycles', '5'], 50, 5),
+    (['--cycles', '50', '--splice-speed', 'slow'], 50, 10),
+    (['--cycles', '50', '--splice-speed', 'vfast'], 1, 0),
+])
+def test_single_hybrid_cycle_precedence(tmp_path, extra, expected_cycles, expected_stagnation):
+    from nv14_splice_backend import splice_config_for_round
+
+    settings = tmp_path / 'shared.toml'
+    settings.write_text('[multi-splicer]\nhybrid-cycles=8\nhybrid-stagnation-cycles=5\n')
+    args = parse_arguments(['hybrid', 'source.ltm', '--goal-config', 'some/199.txt',
+                            '--config', str(settings), *extra])
+    config = splice_config_for_round(RandomSpliceConfig(
+        search_backend=args.auto_splice_search,
+        hybrid_cycles=args.auto_splice_hybrid_cycles,
+        hybrid_stagnation_cycles=args.auto_splice_hybrid_stagnation_cycles,
+        splice_speed=args.auto_splice_speed), 0)
+    assert (config.hybrid_cycles, config.hybrid_stagnation_cycles) == (
+        expected_cycles, expected_stagnation)
+    diagnostics = {}
+    messages = []
+    _, _, calls = _search_stage(None, (10,), stage(), config, random.Random(7),
+        local_search=lambda *a, **kw: ((), 1), evaluator_factory=Evaluator,
+        diagnostics=diagnostics, progress=messages.append)
+    expected = min(expected_cycles, expected_stagnation or expected_cycles)
+    assert calls == 2 * expected
+    assert diagnostics['cycles'] == expected
+    if expected < expected_cycles:
+        assert diagnostics['hybrid_stagnation_stop'] == expected_stagnation
+        assert 'cycle budget not exhausted' in messages[-1]
+    else:
+        assert 'hybrid_stagnation_stop' not in diagnostics

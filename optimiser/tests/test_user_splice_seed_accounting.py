@@ -52,7 +52,8 @@ def test_hybrid_counts_known_prefix_failures_and_unexplained_zero_evaluations():
         local_search=fake_search, evaluator_factory=FakeEvaluator,
         diagnostics=stats)
     assert (evaluations, calls) == (0, 4)
-    assert stats == {'cycles': 2, 'prefix_dead': 2, 'zero_evaluation_calls': 2}
+    assert stats == {'cycles': 2, 'prefix_dead': 2, 'zero_evaluation_calls': 2,
+                     'hybrid_stagnation_stop': 2}
     assert seen == ['endpoint-auto', 'local'] * 2
 
 

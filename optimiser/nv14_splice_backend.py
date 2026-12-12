@@ -404,7 +404,14 @@ def _search_stage_hybrid(
         if progress:
             progress(f"[auto:user-splice:hybrid] {stage.name!r} cycle {cycle} complete; "
                      f"stagnant {stagnant}; calls {calls}, evaluations {evaluations}")
-        if config.hybrid_stagnation_cycles and stagnant >= config.hybrid_stagnation_cycles:
+        if (config.hybrid_stagnation_cycles and stagnant >= config.hybrid_stagnation_cycles
+                and cycle < config.hybrid_cycles):
+            if diagnostics is not None:
+                diagnostics["hybrid_stagnation_stop"] = stagnant
+            if progress:
+                progress(f"[auto:user-splice:hybrid] {stage.name!r}: stopping after "
+                         f"{stagnant} stagnant cycles ({cycle}/{config.hybrid_cycles}); "
+                         "cycle budget not exhausted")
             break
     return tuple(merged.items()), evaluations, calls
 

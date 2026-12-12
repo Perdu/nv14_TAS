@@ -2548,6 +2548,16 @@ class _ConfigArgumentParser(argparse.ArgumentParser):
                     and "stagnation_rounds" not in defaults)
             ):
                 result.stagnation_rounds = 0
+        # Like Local --rounds, an explicit Hybrid cycle budget uses the
+        # entire budget unless the caller also opts into a CLI stopping rule.
+        # Shared TOML patience/speed defaults must not shorten that budget.
+        if (mode == "auto" and result.auto_splice_search in
+                ("hybrid", "hybrid-restart", "hybrid-local-control") and
+                "auto_splice_hybrid_cycles" in cli_explicit):
+            if "auto_splice_hybrid_stagnation_cycles" not in cli_explicit:
+                result.auto_splice_hybrid_stagnation_cycles = 0
+            if "auto_splice_speed" not in cli_explicit:
+                result.auto_splice_speed = None
         if mode == "auto" and result.auto_splice_files:
             # A named file list is sufficient to activate the integrated
             # multi-splicer: no extra random-splice flag or mode is required.
@@ -3226,7 +3236,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "--hybrid-cycles", "--cycles",
                          dest="auto_splice_hybrid_cycles", modes=auto_modes,
                          type=parse_positive_int, default=5, metavar="K",
-                         help="hybrid: maximum 1+N round cycles per stage seed (default 5)")
+                         help="hybrid: 1+N round cycles per stage seed (default 5); explicit CLI count uses all cycles unless CLI stagnation or speed is also set")
     command.add_argument("--splice-hybrid-stagnation-cycles", "--auto-splice-hybrid-stagnation-cycles",
                          dest="auto_splice_hybrid_stagnation_cycles", modes=auto_modes,
                          type=int, default=0, metavar="K",
