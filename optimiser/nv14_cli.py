@@ -299,7 +299,7 @@ def _local_saved_goal_paths(args, config_path: Path | None,
 # Keep the semantic summary text in nv14_user_splice independent of terminal
 # capabilities.  Only the CLI presentation layer inserts line breaks/ANSI.
 _SUMMARY_FIELDS = re.compile(
-    r"; (?=(?:prefix: |splice: |full run: |best run has no feasible checkpoint"
+    r"; (?=(?:propagation: |splice: |full run: |best run has no feasible checkpoint"
     r"|individual splice gain:|cumulative gain through this splice:"
     r"|vs input run:|vs best run:|vs registered run:))"
 )
@@ -4488,6 +4488,55 @@ def _protect_unreadable_splice_output(
               f"at {backup}", flush=True)
 
 
+def _user_splice_provenance_path(main: Path) -> Path:
+    return main.with_name(main.name + ".provenance.json")
+
+
+def _user_splice_trials_path(main: Path) -> Path:
+    return main.with_name(main.name + ".seed-trials.json")
+
+
+def _read_user_splice_sidecar(path: Path) -> dict[str, object]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("version") == 1:
+            return data
+    except (OSError, ValueError, UnicodeError):
+        pass
+    return {}
+
+
+def _load_user_splice_provenance(
+    outputs: Mapping[str, tuple[Path, Path | None]],
+) -> dict[str, dict[str, object]]:
+    """Trust ancestry only when it belongs to the exact saved movie bytes.
+
+    This prevents stale metadata from masquerading as a newer stage best when
+    a merge, route selection or an external tool replaces the checkpoint.
+    """
+    result = {}
+    for name, (main, _text) in outputs.items():
+        if not main.is_file():
+            continue
+        record = _read_user_splice_sidecar(_user_splice_provenance_path(main))
+        if not record:
+            continue
+        try:
+            digest = hashlib.sha256(main.read_bytes()).hexdigest()
+        except OSError:
+            continue
+        if record.get("movie_sha256") == digest:
+            result[name] = record
+    return result
+
+
+def _load_user_splice_seed_trials(
+    outputs: Mapping[str, tuple[Path, Path | None]],
+) -> dict[str, dict[str, object]]:
+    return {name: record for name, (main, _text) in outputs.items()
+            if (record := _read_user_splice_sidecar(_user_splice_trials_path(main)))}
+
+
 def _load_user_splice_checkpoints(
     stage_outputs: dict[str, tuple[Path, Path | None]],
     output_path: Path,
@@ -6076,6 +6125,34 @@ def main() -> None:
                             return restored
                     return canonical
 
+                # Seed trials are independent of whether a checkpoint wins.
+                # Preserve them across restarts; each source record refers to
+                # one exact checkpoint prefix hash, so old attempts cannot be
+                # confused with newer gains at that same splice name.
+                stage_trials = _load_user_splice_seed_trials(stage_outputs)
+
+                def record_stage_seed(name: str, source_name: str | None,
+                                      source_prefix_id: str | None) -> None:
+                    entry = stage_trials.setdefault(name, {
+                        "version": 1, "observed": True, "sources": {}})
+                    entry["observed"] = True
+                    sources = entry.setdefault("sources", {})
+                    if source_name is not None and source_prefix_id is not None:
+                        if sources.get(source_name) == source_prefix_id:
+                            return
+                        sources[source_name] = source_prefix_id
+                    _atomic_write_text(_user_splice_trials_path(stage_outputs[name][0]),
+                                       json.dumps(entry, sort_keys=True) + "\n")
+
+                def record_stage_provenance(name: str,
+                                            origin: Mapping[str, object]) -> None:
+                    main = stage_outputs[name][0]
+                    record = {"version": 1, "source": origin.get("source", "unknown"),
+                              "ancestors": origin.get("ancestors", {}),
+                              "movie_sha256": hashlib.sha256(main.read_bytes()).hexdigest()}
+                    _atomic_write_text(_user_splice_provenance_path(main),
+                                       json.dumps(record, sort_keys=True) + "\n")
+
                 def save_stage_best(name: str, frames: tuple[InputFrame, ...],
                                     *, from_global_auto: bool = False) -> None:
                     main_path, packed_path = stage_outputs[name]
@@ -6108,6 +6185,8 @@ def main() -> None:
                         alias.parent.mkdir(parents=True, exist_ok=True)
                         _atomic_write_binary(alias, main_path.read_bytes())
                     if from_global_auto:
+                        record_stage_provenance(name, {
+                            "source": "verified global Auto", "ancestors": {}})
                         # A global completion can have come from either route.
                         # Its inputs must not inherit stale primary/alternate
                         # rejoin metadata from the previous checkpoint.
@@ -6517,6 +6596,11 @@ def main() -> None:
                                 stage_result_callback=save_result,
                                 initial_seeds=extra_seeds,
                                 seed_from_saved_final=from_saved_final,
+                                saved_stage_provenance=_load_user_splice_provenance(stage_outputs),
+                                saved_stage_trials=_load_user_splice_seed_trials(stage_outputs),
+                                stage_provenance_callback=(
+                                    record_stage_provenance if checkpoint_writer is None else None),
+                                stage_seed_callback=record_stage_seed,
                                 saved_stage_candidates=loaded,
                                 saved_stage_frontiers=archive,
                                 saved_final_frames=completed_best[0],
@@ -6619,6 +6703,10 @@ def main() -> None:
                                 merge_repair_at_frame=args.auto_splice_merge_repair_at_frame,
                                 merge_retime_gains=retime_gains,
                                 saved_final_frames=completed_best[0],
+                                saved_stage_provenance=_load_user_splice_provenance(stage_outputs),
+                                saved_stage_trials=_load_user_splice_seed_trials(stage_outputs),
+                                stage_provenance_callback=record_stage_provenance,
+                                stage_seed_callback=record_stage_seed,
                                 saved_stage_candidates=_load_user_splice_checkpoints(
                                     stage_outputs, output_path, replay_output_path, level_identifier=run_level_label),
                                 saved_stage_frontiers=_load_user_splice_frontiers(
@@ -6981,6 +7069,10 @@ def main() -> None:
                     stage_best_callback=save_stage_best,
                     session_best_callback=(save_hybrid_session_best
                                            if hybrid_session_outputs else None),
+                    saved_stage_provenance=_load_user_splice_provenance(stage_outputs),
+                    saved_stage_trials=_load_user_splice_seed_trials(stage_outputs),
+                    stage_provenance_callback=record_stage_provenance,
+                    stage_seed_callback=record_stage_seed,
                     saved_stage_candidates=saved_stage_candidates,
                     saved_stage_frontiers=saved_stage_frontiers,
                     saved_final_frames=(None if args.auto_ls_splice else saved_final_frames),
@@ -7106,6 +7198,10 @@ def main() -> None:
                                 source, output_path, replay_output_path,
                                 encode_splice_replay(frames)),
                             stage_best_callback=save_stage_best,
+                            saved_stage_provenance=_load_user_splice_provenance(stage_outputs),
+                            saved_stage_trials=_load_user_splice_seed_trials(stage_outputs),
+                            stage_provenance_callback=record_stage_provenance,
+                            stage_seed_callback=record_stage_seed,
                             saved_stage_candidates=alt_candidates,
                             saved_stage_frontiers=alt_frontiers,
                             saved_final_frames=(None if args.auto_ls_splice else alt_best),

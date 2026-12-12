@@ -72,12 +72,12 @@ def test_formatted_summary_has_single_level_prefix_before_tag(monkeypatch):
     monkeypatch.setattr("time.strftime", lambda _fmt: "21:24:08")
     _print_user_splice_progress(
         "[auto:user-splice:summary:pending] 'end': pending (saved); "
-        "prefix: best exact; splice: frame 120; vs best run: +0 frames saved",
+        "propagation: +0f through 'end'; splice: frame 120; vs best run: +0 frames saved",
         color=True, level_identifier="32-1")
     result = sink.getvalue()
     assert result.startswith("[21:24:08] 32-1 [auto:user-splice:summary:pending] \x1b[1m'end'\x1b[22m:")
     assert "[auto:user-splice:summary:pending] 32-1:" not in result
-    assert "\n  prefix: best exact;" in result
+    assert "\n  propagation: +0f through 'end';" in result
 
 
 def test_range_adapted_keeps_yellow_when_level_prefix_is_added(monkeypatch):
