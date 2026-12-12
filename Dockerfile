@@ -77,6 +77,8 @@ FROM debian:12-slim
   # util
     xvfb
 
+  # To get the ruffle binary from the former image, if cache is lost (to avoid changing its md5sum):
+  # COPY --from=libtas_n:latest /usr/local/bin/ruffle_desktop /usr/local/bin/ruffle_desktop
   COPY --from=ruffle-builder /root/src/ruffle/target/release/ruffle_desktop /usr/local/bin/ruffle_desktop
   COPY --from=libtas-builder /root/src/libTAS/build/AppDir/usr/bin/libTAS /usr/local/bin/libTAS
   COPY --from=libtas-builder /root/src/libTAS/build/AppDir/usr/bin/libtas.so /usr/local/bin/libtas.so
