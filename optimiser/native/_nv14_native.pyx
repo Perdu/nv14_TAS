@@ -1338,7 +1338,7 @@ def backend_info():
         "compact_visual_capture": 1,
         # API 4 adds circular arrival geometry to the compiled endpoint plan.
         # The altered struct and constructor require a native rebuild.
-        "population_endpoint_api": 6,
+        "population_endpoint_api": 7,
         "implementation": "cython-unified-native",
         "strict_fp": bool(nv14_wrapper_strict_fp()),
         "complete_step_capability": NV14_CAP_COMPLETE_STEP,
@@ -4203,6 +4203,9 @@ cdef extern from "nv14_endpoint.h":
     ctypedef struct nv14_endpoint_jump:
         int64_t frame
         double x, y
+    ctypedef struct nv14_endpoint_jump_requirement:
+        double region[4]
+        size_t start, end
     ctypedef struct nv14_endpoint_plan:
         size_t target_frame, arrival_start
         uint8_t earliest, has_region, has_circle
@@ -4220,6 +4223,8 @@ cdef extern from "nv14_endpoint.h":
         double jump_region[4]
         size_t jump_start, jump_end
         nv14_endpoint_jump prefix_jump
+        nv14_endpoint_jump_requirement *required_jumps
+        size_t required_jump_count
         uint32_t *required_drones
         size_t required_drone_count
         size_t *drone_starts
@@ -4234,6 +4239,7 @@ cdef extern from "nv14_endpoint.h":
         int64_t terminal_frame
         uint8_t terminal_dead, eligible, needs_reference
         nv14_endpoint_jump jump
+        nv14_endpoint_jump *jump_events
         int64_t *drone_frames
         int64_t *guard_frames
         int64_t *forbidden_drone_frames
@@ -4471,7 +4477,8 @@ cdef class NativeEndpointPlan:
                  jump_region=None, jump_frames=None,
                  required_drones=(), drone_frames=None,
                  required_guards=(), guard_frames=None,
-                 forbidden_drones=(), no_drone_frames=None, drone_requirements=()):
+                 forbidden_drones=(), no_drone_frames=None, drone_requirements=(),
+                 jump_requirements=()):
         cdef Py_ssize_t i
         cdef size_t cursor = 0
         cdef nv14_endpoint_group *group
@@ -4520,6 +4527,26 @@ cdef class NativeEndpointPlan:
             _as_size(jump_frames[1], &self._plan.jump_end, "jump end")
             if self._plan.jump_start > self._plan.jump_end or self._plan.jump_end > self._plan.target_frame:
                 raise ValueError("jump frames must be ordered and within the deadline")
+        jump_requirements = tuple(jump_requirements)
+        if jump_requirements:
+            if jump_region is not None:
+                raise ValueError("cannot mix legacy and independent jump requirements")
+            self._plan.required_jump_count = len(jump_requirements)
+            self._plan.required_jumps = <nv14_endpoint_jump_requirement *>_checked_alloc(
+                len(jump_requirements), sizeof(nv14_endpoint_jump_requirement), "jump requirements")
+            for i, (bounds, interval) in enumerate(jump_requirements):
+                if (len(bounds) != 4 or not all(math.isfinite(v) for v in bounds)
+                        or bounds[0] > bounds[1] or bounds[2] > bounds[3]):
+                    raise ValueError("jump region needs four finite ordered bounds")
+                for j in range(4):
+                    self._plan.required_jumps[i].region[j] = bounds[j]
+                if len(interval) != 2:
+                    raise ValueError("jump frames need two inclusive bounds")
+                _as_size(interval[0], &self._plan.required_jumps[i].start, "jump start")
+                _as_size(interval[1], &self._plan.required_jumps[i].end, "jump end")
+                if (self._plan.required_jumps[i].start > self._plan.required_jumps[i].end
+                        or self._plan.required_jumps[i].end > self._plan.target_frame):
+                    raise ValueError("jump frames must be ordered and within the deadline")
         required_drones = tuple(required_drones)
         if drone_frames is not None and not required_drones:
             raise ValueError("drone detection frames require a drone")
@@ -4607,6 +4634,7 @@ cdef class NativeEndpointPlan:
         self._initialised = True
 
     def __dealloc__(self):
+        PyMem_Free(self._plan.required_jumps)
         PyMem_Free(self._plan.atoms)
         PyMem_Free(self._plan.required)
         PyMem_Free(self._plan.avoided)
@@ -4620,7 +4648,7 @@ cdef class NativeEndpointPlan:
     def scan(self, NativeState prefix not None, bytes inputs not None,
              jump_event=None, prefix_frames=None, with_pre_position=False,
              with_drone_detection=False, with_floorguard_detection=False,
-             with_no_drone_detection=False):
+             with_no_drone_detection=False, with_jump_events=False):
         cdef nv14_endpoint_plan plan = self._plan
         cdef nv14_endpoint_result result
         cdef nv14_status status
@@ -4660,6 +4688,9 @@ cdef class NativeEndpointPlan:
         if self._plan.target_count:
             result.events = <uint8_t *>_checked_alloc(self._plan.target_count, 1, "endpoint events")
         try:
+            if self._plan.required_jump_count:
+                result.jump_events = <nv14_endpoint_jump *>_checked_alloc(
+                    self._plan.required_jump_count, sizeof(nv14_endpoint_jump), "jump events")
             with nogil:
                 status = nv14_endpoint_scan(&plan, prefix._handle, data, count, &result)
             if status != NV14_STATUS_OK:
@@ -4685,8 +4716,14 @@ cdef class NativeEndpointPlan:
             if with_no_drone_detection:
                 output += (tuple(None if result.forbidden_drone_frames[i] < 0 else result.forbidden_drone_frames[i]
                                  for i in range(self._plan.forbidden_drone_count)),)
+            if with_jump_events:
+                output += (tuple(None if result.jump_events[i].frame < 0 else
+                                 (result.jump_events[i].frame, result.jump_events[i].x,
+                                  result.jump_events[i].y)
+                                 for i in range(self._plan.required_jump_count)),)
             return output
         finally:
+            PyMem_Free(result.jump_events)
             nv14_state_destroy(result.state)
             PyMem_Free(result.events)
             PyMem_Free(result.drone_frames)

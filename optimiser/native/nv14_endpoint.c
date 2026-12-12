@@ -62,8 +62,9 @@ static double square(double x, int *overflow)
 }
 
 typedef struct endpoint_rank {
-    size_t violated, missing, pending;
-    int exhausted, dead, events, finite, missing_jump;
+    size_t violated, missing, pending, missing_interactions;
+    int exhausted, dead, events, finite;
+    size_t missing_jump;
     double penalty, frame;
     double values[4];
     double distances[8]; /* exact arguments to the metric's square/hypot calls */
@@ -77,16 +78,33 @@ static int discrete_compare(const endpoint_rank *a, const endpoint_rank *b)
     return 0;
 }
 
-static int identical_metric_inputs(const endpoint_rank *a, const endpoint_rank *b)
+static int identical_metric_inputs(const endpoint_rank *a, const endpoint_rank *b,
+                                   const nv14_endpoint_plan *p,
+                                   const nv14_endpoint_jump *seen_jumps)
 {
     /* All interaction bits are permanent. Equal missing/pending counts on a
      * single chronological trajectory imply the same remaining identities. */
-    if (a->pending != b->pending || a->events != b->events) return 0;
+    if (a->pending != b->pending || a->events != b->events ||
+        a->missing_jump != b->missing_jump) return 0;
     for (int i = 0; i < 8; ++i)
         if (a->distances[i] != b->distances[i]) return 0;
-    /* A missing jump's geometry is fully described by distances[6:8]. Only
-     * missing object interactions need the original player position as well. */
-    if (a->missing > (size_t)a->missing_jump || (a->pending && !a->events))
+    /* Jump history is monotone: equal missing counts imply identical missing
+     * requirements, even when comparing against an earlier best state. Compare
+     * the actual hypot inputs, not rounded distances or summed penalties. */
+    if (p->required_jump_count && a->missing_jump) {
+        for (size_t i = 0; i < p->required_jump_count; ++i) {
+            if (seen_jumps[i].frame >= 0) continue;
+            const double *r = p->required_jumps[i].region;
+            for (int j = 0; j < 2; ++j)
+                if (outside(a->values[j], r[2*j], r[2*j+1]) !=
+                    outside(b->values[j], r[2*j], r[2*j+1])) return 0;
+        }
+    }
+    /* Missing drone/guard detections have no spatial penalty. Only missing
+     * object interactions need the original player position as well. */
+    if (a->missing_interactions != b->missing_interactions) return 0;
+    if ((p->required_jump_count ? a->missing_interactions != 0 : a->missing > a->missing_jump) ||
+        (a->pending && !a->events))
         for (int i = 0; i < 2; ++i)
             if (a->values[i] != b->values[i]) return 0;
     return 1;
@@ -100,6 +118,8 @@ nv14_status nv14_endpoint_scan(
     uint8_t *previous = NULL, *events = NULL;
     endpoint_rank best_rank = {0};
     nv14_endpoint_jump jump = {-1, 0.0, 0.0};
+    nv14_endpoint_jump *seen_jumps = NULL;
+    size_t missing_jumps = p ? p->required_jump_count : 0;
     int64_t *seen_drones = NULL, *forbidden_hits = NULL, *seen_guards = NULL;
     size_t *guard_indices = NULL;
     uint8_t *guard_before = NULL;
@@ -109,6 +129,7 @@ nv14_status nv14_endpoint_scan(
     int ambiguous = 0, overflow = 0;
     if (!p || !prefix || !out || !inputs || p->target_frame >= input_count ||
         prefix->frame > p->target_frame + 1 || (p->target_count && !out->events) ||
+        (p->required_jump_count && (!out->jump_events || !p->required_jumps || p->has_jump_region)) ||
         (p->required_drone_count && (!out->drone_frames || !p->required_drones || !p->drone_starts || !p->drone_ends)) ||
         (p->required_guard_count && (!out->guard_frames || !p->required_guards)) ||
         (p->forbidden_drone_count && (!out->forbidden_drone_frames || !p->forbidden_drones)))
@@ -117,6 +138,16 @@ nv14_status nv14_endpoint_scan(
     out->jump = jump;
     out->state = NULL;
     out->eligible = out->needs_reference = out->has_pre_position = 0;
+    if (p->required_jump_count) {
+        seen_jumps = calloc(p->required_jump_count, sizeof(*seen_jumps));
+        if (!seen_jumps) { status = NV14_STATUS_OUT_OF_MEMORY; goto done; }
+        for (size_t i = 0; i < p->required_jump_count; ++i) {
+            if (prefix->frame > p->required_jumps[i].start) {
+                status = NV14_STATUS_INVALID_ARGUMENT; goto done;
+            }
+            seen_jumps[i].frame = -1;
+        }
+    }
     if (p->target_count) {
         previous = calloc(p->target_count, 1);
         events = calloc(p->target_count, 1);
@@ -242,6 +273,18 @@ nv14_status nv14_endpoint_scan(
             jump.x = step.jump_origin_x;
             jump.y = step.jump_origin_y;
         }
+        if (missing_jumps && step.jumped && isfinite(step.jump_origin_x) &&
+            isfinite(step.jump_origin_y)) {
+            for (size_t i = 0; i < p->required_jump_count; ++i) {
+                const nv14_endpoint_jump_requirement *req = &p->required_jumps[i];
+                if (seen_jumps[i].frame < 0 && frame >= req->start && frame <= req->end &&
+                    step.jump_origin_x >= req->region[0] && step.jump_origin_x <= req->region[1] &&
+                    step.jump_origin_y >= req->region[2] && step.jump_origin_y <= req->region[3]) {
+                    seen_jumps[i] = (nv14_endpoint_jump){(int64_t)frame, step.jump_origin_x, step.jump_origin_y};
+                    --missing_jumps;
+                }
+            }
+        }
         if (!p->earliest) continue;
         endpoint_rank rank = {0};
         rank.dead = state->player.dead;
@@ -270,10 +313,15 @@ nv14_status nv14_endpoint_scan(
         }
         if (frame < p->arrival_start) continue;
         int missing_jump = p->has_jump_region && jump.frame < 0;
-        rank.missing_jump = missing_jump;
+        rank.missing_jump = missing_jump + missing_jumps;
         rank.exhausted = (p->target_count && !rank.events && !rank.pending) ||
                          (missing_jump && frame >= p->jump_end);
-        rank.missing += missing_jump;
+        rank.missing += rank.missing_jump;
+        if (missing_jumps) {
+            for (size_t i = 0; i < p->required_jump_count; ++i)
+                if (seen_jumps[i].frame < 0 && frame >= p->required_jumps[i].end)
+                    rank.exhausted = 1;
+        }
         for (size_t i = 0; i < p->required_drone_count; ++i) {
             if (seen_drones[i] < 0) {
                 ++rank.missing;
@@ -301,6 +349,7 @@ nv14_status nv14_endpoint_scan(
             const nv14_endpoint_group *g = &p->required[i];
             if (group_satisfied(state, p, g)) continue;
             ++rank.missing;
+            ++rank.missing_interactions;
             if (!rank.finite) continue;
             double distance = INFINITY;
             int positioned = 0;
@@ -335,6 +384,17 @@ nv14_status nv14_endpoint_scan(
             }
             rank.penalty = constraint + square(region, &overflow) +
                            square(missing_distance, &overflow) + square(target_distance, &overflow);
+            if (missing_jumps) {
+                /* Python sums the distances first, then squares that sum. */
+                double distance = 0.0;
+                for (size_t i = 0; i < p->required_jump_count; ++i) {
+                    if (seen_jumps[i].frame >= 0) continue;
+                    const double *r = p->required_jumps[i].region;
+                    distance += hypot(outside(rank.values[0], r[0], r[1]),
+                                      outside(rank.values[1], r[2], r[3]));
+                }
+                rank.penalty += square(distance, &overflow);
+            }
             if (missing_jump) {
                 rank.distances[6] = outside(rank.values[0], p->jump_region[0], p->jump_region[1]);
                 rank.distances[7] = outside(rank.values[1], p->jump_region[2], p->jump_region[3]);
@@ -350,11 +410,11 @@ nv14_status nv14_endpoint_scan(
             better = rank.penalty < best_rank.penalty ||
                 (rank.penalty == best_rank.penalty && rank.frame < best_rank.frame);
             double scale = fmax(fabs(rank.penalty), fabs(best_rank.penalty));
-            double tolerance = 64.0 * (double)(p->required_count + 1) * DBL_EPSILON * scale;
+            double tolerance = 64.0 * (double)(p->required_count + p->required_jump_count + 1) * DBL_EPSILON * scale;
             tolerance = fmax(tolerance, 64.0 * (DBL_MIN * DBL_EPSILON));
             int close = isfinite(scale) &&
                 fabs(rank.penalty - best_rank.penalty) <= tolerance;
-            if (close && !identical_metric_inputs(&rank, &best_rank)) ambiguous = 1;
+            if (close && !identical_metric_inputs(&rank, &best_rank, p, seen_jumps)) ambiguous = 1;
             else if (better && !close) ambiguous = 0;
         } else if (better) ambiguous = 0;
         if (feasible || better) {
@@ -370,6 +430,10 @@ nv14_status nv14_endpoint_scan(
             out->pre_y = pre_y;
             out->has_pre_position = 1;
             out->jump = jump;
+            if (seen_jumps) {
+                memcpy(out->jump_events, seen_jumps, p->required_jump_count * sizeof(*seen_jumps));
+                out->jump = seen_jumps[0];
+            }
             out->eligible = 1;
             if (p->target_count) memcpy(out->events, events, p->target_count);
             if (seen_drones)
@@ -386,6 +450,10 @@ nv14_status nv14_endpoint_scan(
     out->needs_reference = (uint8_t)(ambiguous || overflow);
     if (!best) {
         best = state; state = NULL; out->jump = jump;
+        if (seen_jumps) {
+            memcpy(out->jump_events, seen_jumps, p->required_jump_count * sizeof(*seen_jumps));
+            out->jump = seen_jumps[0];
+        }
         if (seen_drones)
             memcpy(out->drone_frames, seen_drones, p->required_drone_count * sizeof(*seen_drones));
         if (seen_guards)
@@ -398,6 +466,7 @@ nv14_status nv14_endpoint_scan(
 done:
     nv14_state_destroy(state);
     nv14_state_destroy(best);
+    free(seen_jumps);
     free(previous);
     free(events);
     free(seen_drones);

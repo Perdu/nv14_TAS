@@ -442,6 +442,9 @@ class EndpointEvaluator:
         self._prefix = self.level.initial_state()
         native = require_native()
         endpoint_api = native.backend_info().get("population_endpoint_api", 0)
+        if goal.required_jumps and endpoint_api < 7:
+            raise RuntimeError("multiple jump requirements need a rebuilt native extension: "
+                               "python3 build_native.py --force-cython --force")
         if goal.required_drone_events and endpoint_api < 6:
             raise RuntimeError("timed drone requirements need a rebuilt native extension: "
                                "python3 build_native.py --force-cython --force")
@@ -541,7 +544,7 @@ class EndpointEvaluator:
         kinds = {INTERACTION_GOLD: 0, INTERACTION_EXIT_SWITCH: 1,
                  INTERACTION_LOCKED_DOOR: 2, INTERACTION_TRAPDOOR: 3,
                  INTERACTION_EXIT_DOOR: 4, INTERACTION_THWOMP_DETECTION: 5}
-        self._reference_required = self._multiple_jumps
+        self._reference_required = False
 
         def atom_spec(atom: InteractionAtom) -> tuple:
             index = (atom.load_index if atom.kind in (INTERACTION_LOCKED_DOOR, INTERACTION_TRAPDOOR, INTERACTION_THWOMP_DETECTION)
@@ -574,6 +577,8 @@ class EndpointEvaluator:
             circle=goal.target_circle,
             required=required, avoided=avoided, targets=targets,
             jump_region=goal.require_jump_region, jump_frames=goal.require_jump_frames,
+            **({"jump_requirements": tuple((jump.region, jump.frames) for jump in goal.required_jumps)}
+               if goal.required_jumps else {}),
             required_drones=goal.required_drone_detections,
             drone_frames=goal.require_drone_detection_frames,
             **({"drone_requirements": goal.required_drone_events} if goal.required_drone_events else {}),
@@ -814,7 +819,7 @@ class EndpointEvaluator:
         if not self.goal.exit_distance_tiebreak or not result.feasible:
             return result
         if pre_position is None:
-            # Exact reference path / multiple-jumps fallback; ordinary native
+            # Exact reference path; ordinary native
             # scans already supplied this point without a second simulation.
             tick = result.frame
             pre = self.level.initial_state()
@@ -856,9 +861,12 @@ class EndpointEvaluator:
             # A variable-frame velocity maximum must inspect each candidate
             # tick. The native fixed-frame plan cannot choose that tick.
             return self.evaluate_reference(frames)
-        state, events, eligible, terminal_frame, terminal_dead, jump_event, ambiguous, pre_position, detections, guards, forbidden = self._native_plan.scan(
+        scan = self._native_plan.scan(
             self._prefix_for_packed(key), key, jump_event=self._prefix_jump, with_pre_position=True,
-            with_drone_detection=True, with_floorguard_detection=True, with_no_drone_detection=True)
+            with_drone_detection=True, with_floorguard_detection=True, with_no_drone_detection=True,
+            **({"with_jump_events": True} if self._multiple_jumps else {}))
+        state, events, eligible, terminal_frame, terminal_dead, jump_event, ambiguous, pre_position, detections, guards, forbidden = scan[:11]
+        jump_events = scan[11] if self._multiple_jumps else ()
         if ambiguous:
             # libc hypot and Python math.hypot can differ in their final bit.
             # Re-evaluate only precision-sensitive scans with the exact original
@@ -867,7 +875,7 @@ class EndpointEvaluator:
         atoms = (() if self.goal.interaction_target is None else
                  tuple(self.goal.interaction_target.alternatives[index] for index in events))
         result = self._evaluate_state(state, arrival_eligible=eligible, interaction_events=atoms,
-                                      jump_event=jump_event, drone_detection_frames=detections,
+                                      jump_event=jump_event, jump_events=jump_events, drone_detection_frames=detections,
                                       floorguard_detection_frames=guards,
                                       forbidden_drone_detection_frames=forbidden)
         if result.terminal_frame != terminal_frame or result.terminal_dead != terminal_dead:
@@ -984,8 +992,8 @@ class EndpointEvaluator:
     def _evaluate_multiple_jumps(self, frames: tuple[InputFrame, ...]) -> EndpointEvaluation:
         """Exact native-physics reference scorer for several independent jump predicates.
 
-        Uses the native state stepping interface, not Python physics. This is a
-        fallback to avoid changing the checked-in native/Cython ABI for this feature.
+        Uses the native state stepping interface, not Python physics. Retained
+        for verification and objectives not supported by the native scanner.
         Each requirement needs an actual qualifying jump; overlapping conditions
         may be satisfied by the same physical jump.
         """

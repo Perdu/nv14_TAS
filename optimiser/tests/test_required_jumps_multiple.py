@@ -165,3 +165,113 @@ def test_checkpoint_resume_retains_multiple_jump_history(tmp_path):
     again = optimise_local_population(floor_level(), source, goal=goal,
                                       frame_ranges=((5,79),), config=replace(cfg,resume=True))
     assert first.candidates == again.candidates
+
+
+@pytest.mark.parametrize('objective', ['max-x', 'earliest-arrival'])
+@pytest.mark.parametrize('requirements', [JUMPS, JUMPS[:1], (JUMPS[0], JUMPS[0])])
+def test_multiple_jump_goals_use_native_scan_without_reference(monkeypatch, objective, requirements):
+    frames = replay()
+    goal = EndpointGoal(79, objective, required_jumps=requirements,
+                        **({'target_region': ALL} if objective == 'earliest-arrival' else {}))
+    evaluator = EndpointEvaluator(floor_level(), goal, frames, prefix_frame=10)
+    expected = evaluator.evaluate_reference(frames)
+    assert expected.feasible
+
+    def no_fallback(*args, **kwargs):
+        pytest.fail('ordinary multiple-jump goal should use the native endpoint scanner')
+
+    monkeypatch.setattr(evaluator, 'evaluate_reference', no_fallback)
+    assert evaluator.evaluate(frames) == expected
+
+
+def test_native_multiple_jumps_and_drone_history(monkeypatch):
+    from tests.test_no_drone_detection import scene
+    level, frames = scene()
+    goal = EndpointGoal(210, 'earliest-arrival', target_region=(0, 800, 0, 600),
+                        required_jumps=(RequiredJump((90, 93, 325, 327), (11, 11)),
+                                        RequiredJump((549, 551, 325, 327), (194, 194))),
+                        required_drone_events=((6, (27, 27)), (6, (196, 196))),
+                        forbidden_drone_detections=(6,), no_drone_detection_frames=(0, 26))
+    evaluator = EndpointEvaluator(level, goal, frames, prefix_frame=25)
+    expected = evaluator.evaluate_reference(frames)
+    assert expected.feasible and expected.frame == 196
+    assert tuple(event[0] for event in expected.jump_events) == (11, 194)
+    assert expected.drone_detection_frames == (27, 196)
+    monkeypatch.setattr(evaluator, 'evaluate_reference',
+                        lambda *_: pytest.fail('combined jump/drone goal fell back to Python'))
+    assert evaluator.evaluate(frames) == expected
+    verify_endpoint(level, frames, goal, expected, python_resimulate=True)
+
+
+def test_native_multiple_jump_randomized_full_evaluation_parity():
+    import random
+    rng = random.Random(7462)
+    level = floor_level()
+    source = replay(count=120)
+    requirements = (RequiredJump((380, 410, 130, 140), (5, 25)),
+                    RequiredJump((450, 480, 130, 140), (45, 80)),
+                    RequiredJump((300, 330, 125, 145), (70, 105)))
+    goals = (EndpointGoal(119, required_jumps=requirements),
+             EndpointGoal(119, 'earliest-arrival', target_region=(460, 470, 110, 150),
+                          arrival_start=8, required_jumps=requirements))
+    evaluators = [EndpointEvaluator(level, goal, source, prefix_frame=5) for goal in goals]
+    for _ in range(100):
+        frames = list(source)
+        for _ in range(10):
+            start = rng.randrange(5, 115)
+            end = min(start + rng.randrange(1, 15), len(frames))
+            direction = rng.randrange(3)
+            frames[start:end] = [InputFrame(left=direction == 1, right=direction == 2,
+                                           jump=rng.random() < .15) for _ in range(end-start)]
+        for evaluator in evaluators:
+            assert evaluator.evaluate(frames) == evaluator.evaluate_reference(frames)
+
+
+def test_earliest_near_miss_preserves_history_at_selected_tick(monkeypatch):
+    # The first missed deadline makes all later states exhausted. A second
+    # jump at 60 cannot appear in the history of the best earlier near miss.
+    frames = replay(jumps=(60,))
+    goal = EndpointGoal(79, 'earliest-arrival', target_region=ALL, required_jumps=JUMPS)
+    evaluator = EndpointEvaluator(floor_level(), goal)
+    expected = evaluator.evaluate_reference(frames)
+    assert not expected.feasible and expected.frame < 5
+    assert expected.jump_events == (None, None) and expected.terminal_frame == 79
+    monkeypatch.setattr(evaluator, 'evaluate_reference',
+                        lambda *_: pytest.fail('ordinary near miss fell back to Python'))
+    assert evaluator.evaluate(frames) == expected
+
+
+@pytest.mark.parametrize('extra', [dict(require_region=ALL, require_region_frames=(0, 3)),
+                                  dict(survive_after_goal=4),
+                                  dict(objective='max-vy', velocity_frames=(60, 75))])
+def test_multiple_jump_goals_retain_special_objective_fallback(monkeypatch, extra):
+    frames = replay(count=90)
+    goal = EndpointGoal(79, required_jumps=JUMPS, **extra)
+    evaluator = EndpointEvaluator(floor_level(), goal)
+    original = evaluator.evaluate_reference
+    expected = original(frames)
+    calls = []
+
+    def reference(value):
+        calls.append(True)
+        return original(value)
+
+    monkeypatch.setattr(evaluator, 'evaluate_reference', reference)
+    assert evaluator.evaluate(frames) == expected
+    assert calls == [True]
+
+
+def test_missing_drone_does_not_make_equal_jump_metrics_ambiguous(monkeypatch):
+    from tests.test_no_drone_detection import scene
+    level, frames = scene()
+    goal = EndpointGoal(210, 'earliest-arrival', target_region=(0, 800, 0, 600),
+                        required_jumps=(RequiredJump((90, 93, 325, 327), (11, 11)),
+                                        RequiredJump((549, 551, 325, 327), (194, 194))),
+                        required_drone_events=((6, (197, 200)),))
+    evaluator = EndpointEvaluator(level, goal)
+    expected = evaluator.evaluate_reference(frames)
+    assert not expected.feasible and expected.frame == 194
+    assert expected.missing_drone_indices == (0,) and not expected.missing_jump
+    monkeypatch.setattr(evaluator, 'evaluate_reference',
+                        lambda *_: pytest.fail('missing drone has no positional penalty'))
+    assert evaluator.evaluate(frames) == expected

@@ -22,6 +22,11 @@ typedef struct nv14_endpoint_jump {
     double x, y;
 } nv14_endpoint_jump;
 
+typedef struct nv14_endpoint_jump_requirement {
+    double region[4];
+    size_t start, end;
+} nv14_endpoint_jump_requirement;
+
 typedef struct nv14_endpoint_plan {
     size_t target_frame, arrival_start;
     uint8_t earliest, has_region, has_circle;
@@ -37,6 +42,9 @@ typedef struct nv14_endpoint_plan {
     double jump_region[4];
     size_t jump_start, jump_end;
     nv14_endpoint_jump prefix_jump;
+    /* Independent requirements; prefix must precede every allowed interval. */
+    nv14_endpoint_jump_requirement *required_jumps;
+    size_t required_jump_count;
     /* Each selected drone must transition to PREFIRE or begin chasing during
        [drone_starts[i],drone_ends[i]]. Indices are serialized level load indices. */
     uint32_t *required_drones;
@@ -57,6 +65,7 @@ typedef struct nv14_endpoint_result {
     int64_t terminal_frame;
     uint8_t terminal_dead, eligible, needs_reference;
     nv14_endpoint_jump jump; /* history at the selected state, not the terminal state */
+    nv14_endpoint_jump *jump_events; /* caller allocates required_jump_count items */
     int64_t *drone_frames; /* caller allocated required_drone_count items, -1 means missing */
     int64_t *guard_frames; /* caller allocated required_guard_count items */
     int64_t *forbidden_drone_frames; /* first forbidden tick, -1 if clean */
