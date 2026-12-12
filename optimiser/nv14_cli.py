@@ -5257,6 +5257,7 @@ def _run_inter_round_multisplicer_auto(
     output_path: Path, replay_output_path: Path | None,
     level_identifier: str, color: bool, round_number: int,
     final_pass: bool = False,
+    stages: Sequence["UserSpliceStage"] = (),
     stage_promotion: Callable[[tuple[InputFrame, ...]], Sequence[str]] | None = None,
 ) -> tuple[InputFrame, ...] | None:
     """Polish the best *verified completed* replay between or after splice rounds.
@@ -5265,6 +5266,15 @@ def _run_inter_round_multisplicer_auto(
     an enemy-disabled stage checkpoint is not a suitable Auto starting replay.
     Only publish a strictly better, reverified serialized full-run result.
     """
+    # The canonical level normally already includes every enabled splice's
+    # enemies. Reassert the invariant from the resolved stage settings here,
+    # before even testing the seed, rather than inheriting a stage-local world.
+    if stages and not level.simulate_enemies and any(
+            stage.simulate_enemies is True for stage in stages):
+        if level.source_level_string is None:
+            raise ValueError("global Auto enemy simulation requires original level source")
+        level = parse_level_string(level.source_level_string, simulate_enemies=True)
+
     def message(detail: str) -> str:
         tag = "final-auto" if final_pass else "inter-round-auto"
         return _timestamped_line(f"[auto:user-splice:{tag}] {detail}",
@@ -5359,7 +5369,9 @@ def _run_inter_round_multisplicer_auto(
     timing = ("after final merge" if final_pass else
               f"between rounds {round_number} and {round_number + 1}")
     print(message(f"{timing}: starting whole-run Auto from verified "
-                  f"{len(best)}-frame completion; 5 stagnant rounds; "
+                  f"{len(best)}-frame completion; "
+                  f"simulate-enemies={str(getattr(level, 'simulate_enemies', False)).lower()}; "
+                  f"{args.auto_splice_global_auto_stagnation_rounds} stagnant rounds; "
                   f"no fixed round cap; workers {args.workers or 'auto'}"), flush=True)
     published = 0
     winner = best
@@ -6679,6 +6691,7 @@ def main() -> None:
                                 replay_output_path=replay_output_path,
                                 level_identifier=run_level_label,
                                 color=common_config.color, round_number=outer_round + 1,
+                                stages=all_stages,
                                 stage_promotion=promote_global_auto_splices)
                             if polished is None:
                                 return
@@ -7063,6 +7076,7 @@ def main() -> None:
                                 level_identifier=run_level_label,
                                 color=common_config.color,
                                 round_number=splice_config.rounds, final_pass=True,
+                                stages=all_stages,
                                 stage_promotion=promote_global_auto_splices)
                         print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice] {phase_attempts} stage searches; "
                               f"{phase_evaluations} evaluations; "
@@ -7126,6 +7140,7 @@ def main() -> None:
                             replay_output_path=replay_output_path,
                             level_identifier=run_level_label,
                             color=common_config.color, round_number=completed_round,
+                            stages=all_stages,
                             stage_promotion=promote_global_auto_splices))
                         if _inter_round_multisplicer_auto_enabled(args) else None),
                     progress=lambda message: _print_user_splice_progress(
@@ -7279,6 +7294,7 @@ def main() -> None:
                         replay_output_path=replay_output_path,
                         level_identifier=run_level_label, color=common_config.color,
                         round_number=splice_config.rounds, final_pass=True,
+                        stages=all_stages,
                         stage_promotion=promote_global_auto_splices)
                 if not result.improvements:
                     # The final global Auto pass may have published a new

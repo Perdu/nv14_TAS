@@ -687,3 +687,104 @@ def test_final_global_auto_ltm_stage_output_preserves_winner_and_end(tmp_path, m
         text = (tmp_path / f'00-0_{name}.txt').read_text().strip()
         assert tuple(cli.editable_frames(ltm.replay_frames[:len(fast)])) == fast
         assert tuple(cli.editable_frames(cli.decode_complex_replay(text).frames)) == tuple(cli.editable_frames(ltm.replay_frames))
+
+
+@pytest.mark.parametrize('final_pass', [False, True])
+@pytest.mark.parametrize('stage_flags, expected', [
+    ((False, True), True), ((True, False), True), ((False, False), False),
+])
+def test_global_auto_uses_enemy_world_for_all_resolved_stages(
+        monkeypatch, tmp_path, capsys, final_pass, stage_flags, expected):
+    from nv14_engine import parse_level_string
+    from tests.test_user_splice_mixed_enemy_worlds import _guarded_level
+
+    level = parse_level_string(_guarded_level(), simulate_enemies=False)
+    frames = (InputFrame(right=True),) * 29
+    stages = tuple(SimpleNamespace(simulate_enemies=enabled) for enabled in stage_flags)
+    seen = []
+
+    def evaluate(world, body):
+        seen.append(world)
+        return _test_eval(body)
+
+    def campaign(world, body, config, **kwargs):
+        seen.append(world)
+        return SimpleNamespace(result=SimpleNamespace(
+            best=AutoCandidate((*body, InputFrame()), _test_eval(body), 'same')),
+            completed_runs=5, interrupted=False)
+
+    monkeypatch.setattr(cli, 'evaluate_replay_with_sentinel', evaluate)
+    monkeypatch.setattr(cli, 'verify_trimmed_replay', lambda world, body, **kw: evaluate(world, body))
+    monkeypatch.setattr(cli, 'optimise_autonomous_campaign', campaign)
+    cli._run_inter_round_multisplicer_auto(
+        level, [frames], args=_args(), source=SimpleNamespace(),
+        output_path=tmp_path / 'best.ltm', replay_output_path=None,
+        level_identifier='55-4', color=False, round_number=1,
+        final_pass=final_pass, stages=stages)
+    assert len(seen) >= 4
+    assert all(world is seen[0] for world in seen)
+    assert seen[0].simulate_enemies is expected
+    assert any(type(obj).__name__ == 'FloorGuard' for obj in seen[0].objects) is expected
+    assert f'simulate-enemies={str(expected).lower()}' in capsys.readouterr().out
+    assert level.simulate_enemies is False
+
+
+@pytest.mark.parametrize('final_pass', [False, True])
+def test_global_auto_rejects_seed_killed_when_any_splice_enables_enemies(
+        monkeypatch, tmp_path, capsys, final_pass):
+    from nv14_engine import parse_level_string
+    from tests.test_user_splice_mixed_enemy_worlds import _guarded_level
+
+    level = parse_level_string(_guarded_level(), simulate_enemies=False)
+    frames = (InputFrame(right=True),) * 29
+    assert cli.evaluate_replay_with_sentinel(level, frames).valid
+    monkeypatch.setattr(cli, 'optimise_autonomous_campaign',
+                        lambda *a, **kw: pytest.fail('must not optimize a dead seed'))
+    result = cli._run_inter_round_multisplicer_auto(
+        level, [frames], args=_args(), source=SimpleNamespace(),
+        output_path=tmp_path / 'best.ltm', replay_output_path=None,
+        level_identifier='55-4', color=False, round_number=1,
+        final_pass=final_pass,
+        stages=(SimpleNamespace(simulate_enemies=False), SimpleNamespace(simulate_enemies=True)))
+    assert result is None
+    assert 'skipped: no verified completed replay under full physics' in capsys.readouterr().out
+
+
+def test_cli_global_auto_inherits_mixed_splice_config_between_rounds_and_final(
+        tmp_path, monkeypatch, capsys):
+    import sys
+    import nv14_user_splice as us
+    from tests.test_user_splice_list_summary import _setup, _write_combined
+    from tests.test_user_splice_completed_checkpoint_propagation import _completions
+
+    level, _, _, _, _, argv = _setup(tmp_path)
+    _, fast, _ = _completions()
+    _write_combined(tmp_path / 'source.txt', level, fast)
+    config = tmp_path / 'config.toml'
+    config.write_text(config.read_text() + 'simulate-enemies=false\n')
+    for name, enabled in [('230', False), ('end', True)]:
+        path = tmp_path / 'goals' / f'{name}.txt'
+        path.write_text(path.read_text() + f'simulate-enemies={str(enabled).lower()}\n')
+    seen = []
+
+    def search(world, frames, stages, config, **kwargs):
+        assert world.simulate_enemies is True
+        assert [stage.simulate_enemies for stage in stages] == [False, True]
+        assert kwargs['between_rounds'](1, frames) == fast
+        return us.UserSpliceResult(tuple(frames), 0, 0, 0)
+
+    def campaign(world, body, config, **kwargs):
+        seen.append(world.simulate_enemies)
+        checked = cli.verify_trimmed_replay(world, body)
+        return SimpleNamespace(result=SimpleNamespace(
+            best=AutoCandidate((*body, InputFrame()), checked, 'same')),
+            completed_runs=5, interrupted=False)
+
+    monkeypatch.setattr(us, 'optimise_user_splices', search)
+    monkeypatch.setattr(cli, 'optimise_autonomous_campaign', campaign)
+    monkeypatch.setattr(sys, 'argv', argv)
+    cli.main()
+    assert seen == [True, True]
+    log = capsys.readouterr().out
+    assert 'inter-round-auto' in log and 'final-auto' in log
+    assert log.count('simulate-enemies=true; 5 stagnant rounds;') == 2
