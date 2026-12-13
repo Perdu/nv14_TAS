@@ -4,11 +4,11 @@ target_frame = 209
 range = "148:209"
 simulate-enemies = false
 objective = "earliest-arrival"
-target_region = "521:561,210:230"
+target_region = "511:533,210:230"
 secondary_objective = "min-y"
 require-interaction = ["switch"]
-require-jump-frames = "173:183"
+require-jump-frames = "163:183"
 require-jump-region = "490:523,263:303"
-
+vy-window = ":0"
 
 
