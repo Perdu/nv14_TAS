@@ -898,7 +898,7 @@ rerecords: 223
 
 
 # 23-1
-rerecords: 678
+rerecords: 679
 
 
 
@@ -955,47 +955,48 @@ rerecords: 445
 
 
 # 25-1
-rerecords: 543
+rerecords: 561
 
 
 
 # 25-2
-rerecords: 607
+rerecords: 615
 
-
+Branch 9: 1f gain to the upper mine
 
 # 25-3
-rerecords: 888
+rerecords: 896
 
 
 
 # 25-4
-rerecords: 676
+rerecords: 738
 
-
+Branch 9: alt ending test: direct double jump to the exit
+Branch 8: alt ending test: double jump to the exit, using the left wall (rocket gets in the way)
 
 # 26-0
-rerecords: 285
+rerecords: 287
 
 
 
 # 26-1
-rerecords: 404
+rerecords: 411
 
 I tried so hard to jump 1f earlier on the left wall, but could not find any workable path in >350 rerecords
 
 # 26-2
-rerecords: 444
+rerecords: 462
 
-
+Branch 9: alt ending
 
 # 26-3
-rerecords: 2283
+rerecords: 2287
 
 F9: rta sr route, incomplete, slower
 
 # 26-4
-rerecords: 1476
+rerecords: 1480
 
 F8: Alternate route, slower, incomplete
 
@@ -1798,7 +1799,7 @@ rerecords: 276
 
 
 # 52-2
-rerecords: 607
+rerecords: 576
 
 Branch 9: going inbetween the drones in the beginning
 Branch 8: alt ending, a bit slower
@@ -1806,7 +1807,6 @@ Branch 7: faster way to the switch I couldn't propagate back to the way down (be
 Branch 6: another alt ending
 Branch 5: another alt ending (simple jump on lp)
 Branch 4: different ending
-Branch 3: earlier switch but the turret gets in the way
 
 # 52-3
 rerecords: 0
@@ -1981,7 +1981,7 @@ Branch 7: first manual TAS
 Branch 6: best upwards thwump push, unfortunately too good
 
 # 57-4
-rerecords: 113
+rerecords: 130
 
 Branch 9: triple bb
 Branch 8: using the bb in an unusual way
@@ -2112,14 +2112,15 @@ rerecords: 0
 
 
 # 62-1
-rerecords: 15
+rerecords: 22
 
 Branch 9: starting right
 
 # 62-2
-rerecords: 31
+rerecords: 47
 
 Branch 9: rta route
+Branch 8: forward bwj
 
 # 62-3
 rerecords: 197
@@ -2142,7 +2143,7 @@ rerecords: 0
 
 
 # 63-2
-rerecords: 6
+rerecords: 24
 
 
 
@@ -2196,12 +2197,12 @@ rerecords: 639
 running back across the bottom and cj to door is slower
 
 # 65-1
-rerecords: 14
+rerecords: 21
 
 
 
 # 65-2
-rerecords: 0
+rerecords: 2
 
 
 
@@ -2226,9 +2227,10 @@ rerecords: 414
 
 
 # 66-2
-rerecords: 47
+rerecords: 133
 
-
+Branch 9: route using the lower path
+Branch 8: route using the upper path to the switch
 
 # 66-3
 rerecords: 0
@@ -2543,7 +2545,7 @@ rerecords: 0
 
 
 # 77-3
-rerecords: 672
+rerecords: 707
 
 Branch 2: bb bwj on first bb
 Branch 3: lower bb bwj on second bb
@@ -2748,7 +2750,7 @@ rerecords: 152
 
 
 # 84-3
-rerecords: 1461
+rerecords: 1498
 
 Branch 9: just casually walking through the thwump
 Branch 8: going back up on the left section using bb and wall
@@ -3200,4 +3202,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 281207
+# Total rerecords: 281533
