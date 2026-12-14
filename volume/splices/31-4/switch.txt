@@ -1,0 +1,12 @@
+[local]
+search = "population"
+target_frame = 188
+range = "106:188"
+simulate-enemies = false
+objective = "earliest-interaction"
+target-object = "switch"
+# secondary_objective = "max-vx"
+# require-interaction = ["testdoor:0"]
+lookback = 4
+
+
