@@ -887,9 +887,10 @@ Branch 8: Double cj start (not high enough to avoid wj)
 Branch 9: using TRO's landing with no wallslide
 
 # 22-4
-rerecords: 941
+rerecords: 996
 
 Branch 9: route without drone 4 detection at the bottom
+Branch 8: route with single drone 4 detection at the bottom
 Branch 5/6: drone1
 
 # 23-0
@@ -991,12 +992,12 @@ rerecords: 462
 Branch 9: alt ending
 
 # 26-3
-rerecords: 2287
+rerecords: 2308
 
 F9: rta sr route, incomplete, slower
 
 # 26-4
-rerecords: 1480
+rerecords: 1501
 
 F8: Alternate route, slower, incomplete
 
@@ -1049,9 +1050,11 @@ rerecords: 541
 
 
 # 28-3
-rerecords: 525
+rerecords: 600
 
-
+Branch 9: alt route: taking switch 0 first, then low switch 1
+Branch 8: alt route: taking switch 0 first, then high switch 1
+Branch 7: Raif's route
 
 # 28-4
 rerecords: 452
@@ -1059,24 +1062,27 @@ rerecords: 452
 
 
 # 29-0
-rerecords: 276
+rerecords: 285
 
 
 
 # 29-1
-rerecords: 513
+rerecords: 539
 
-
+Branch9: rcj then using right wall on the way up
 
 # 29-2
-rerecords: 121
+rerecords: 177
 
+Branch 9: older route (Raif's route)
+Branch 8: additional jump to get to the ceiling
 
+Can't get a good downards push using the tiles on the left: they're out of reach of a direct jump
 
 # 29-3
-rerecords: 673
+rerecords: 696
 
-
+Branch 8: cool use of rebound in the lower left section
 
 # 29-4
 rerecords: 403
@@ -1084,22 +1090,22 @@ rerecords: 403
 
 
 # 30-0
-rerecords: 256
+rerecords: 257
 
 
 
 # 30-1
-rerecords: 1468
+rerecords: 1480
 
-
+Branch 9: bwj on the  way up
 
 # 30-2
-rerecords: 483
+rerecords: 490
 
 
 
 # 30-3
-rerecords: 229
+rerecords: 233
 
 Branch 9: rcj -> bwj route (probably slower)
 
@@ -1114,7 +1120,7 @@ rerecords: 730
 Branch 9: some early gain that doesn't propagate. Direct jump to the switch
 
 # 31-1
-rerecords: 809
+rerecords: 848
 
 Branch 9: double thwump bwj (slower)
 
@@ -1124,17 +1130,17 @@ rerecords: 512
 
 
 # 31-3
-rerecords: 418
+rerecords: 427
 
-
+Branch 9: attempt at a direct corner jump to upper section
 
 # 31-4
-rerecords: 388
+rerecords: 407
 
 
 
 # 32-0
-rerecords: 676
+rerecords: 687
 
 
 
@@ -1151,7 +1157,7 @@ rerecords: 546
 
 
 # 32-3
-rerecords: 648
+rerecords: 659
 
 Branch 9: best attempt at skipping first drone
 Branch 8: landing faster in the beginning
@@ -1160,9 +1166,9 @@ Branch 6: first finish
 Branch 5: faster path to the pacelock (slightly slower ending)
 
 # 32-4
-rerecords: 1112
+rerecords: 1158
 
-
+Branch 9: attempt at jumping on the lower thwump on the way back up
 
 # 33-0
 rerecords: 263
@@ -2117,7 +2123,7 @@ rerecords: 22
 Branch 9: starting right
 
 # 62-2
-rerecords: 47
+rerecords: 50
 
 Branch 9: rta route
 Branch 8: forward bwj
@@ -3202,4 +3208,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 281533
+# Total rerecords: 281981
