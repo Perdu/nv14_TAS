@@ -956,9 +956,9 @@ rerecords: 445
 
 
 # 25-1
-rerecords: 561
+rerecords: 587
 
-
+Branch 9: bwj at the beginning
 
 # 25-2
 rerecords: 615
@@ -1040,7 +1040,7 @@ Branch 8: cwj route (impossible)
 Branch 9: double bwj route (slower)
 
 # 28-1
-rerecords: 147
+rerecords: 157
 
 
 
@@ -1080,7 +1080,7 @@ Branch 8: additional jump to get to the ceiling
 Can't get a good downards push using the tiles on the left: they're out of reach of a direct jump
 
 # 29-3
-rerecords: 696
+rerecords: 698
 
 Branch 8: cool use of rebound in the lower left section
 
@@ -1095,7 +1095,7 @@ rerecords: 257
 
 
 # 30-1
-rerecords: 1480
+rerecords: 1481
 
 Branch 9: bwj on the  way up
 
@@ -1135,7 +1135,7 @@ rerecords: 427
 Branch 9: attempt at a direct corner jump to upper section
 
 # 31-4
-rerecords: 407
+rerecords: 409
 
 
 
@@ -3208,4 +3208,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 281981
+# Total rerecords: 282022
