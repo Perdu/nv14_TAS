@@ -7,6 +7,6 @@ objective = "earliest-arrival"
 target_region = "680:700,514:544"
 secondary_objective = "max-x"
 require-interaction = ["switch"]
-
+require-no-interaction = ["testdoor:0"]
 
 
