@@ -887,11 +887,14 @@ Branch 8: Double cj start (not high enough to avoid wj)
 Branch 9: using TRO's landing with no wallslide
 
 # 22-4
-rerecords: 996
+rerecords: 1003
 
 Branch 9: route without drone 4 detection at the bottom
 Branch 8: route with single drone 4 detection at the bottom
 Branch 5/6: drone1
+
+It's normal that I lose time compared to the previous run, as I take a bit of time to be detected by the lower drone, and I'm pacelocked by having to be detected by the top drone before entering the section at the top. Otherwise I could save 11 more frames
+I tried getting detected by drone 4 before entering the bottom section, but it then detects us on the way to the top, which makes it get in the way. It's missing a bit of time to avoid this, or to get detected by it earlier when arriving.
 
 # 23-0
 rerecords: 223
@@ -904,7 +907,7 @@ rerecords: 679
 
 
 # 23-2
-rerecords: 459
+rerecords: 465
 
 
 
@@ -918,9 +921,9 @@ Branch 7: attempt at using the first (right-most) thwump for jump
 Haven't found some workable thing do to with thwumps. I tried jumping on the one before the two switches at the top but that didn't work out. I tried jumping earlier to take the upper switch first but that was slower as well.
 
 # 23-4
-rerecords: 957
+rerecords: 969
 
-
+Branch 9: bump route
 
 # 24-0
 rerecords: 1904
@@ -931,7 +934,7 @@ Branch 8: Right switch -> left switch
 Branch 9: Right switch -> exit switch -> left switch (slower)
 
 # 24-1
-rerecords: 370
+rerecords: 372
 
 
 
@@ -1067,7 +1070,7 @@ rerecords: 285
 
 
 # 29-1
-rerecords: 539
+rerecords: 580
 
 Branch9: rcj then using right wall on the way up
 
@@ -1130,7 +1133,7 @@ rerecords: 512
 
 
 # 31-3
-rerecords: 427
+rerecords: 451
 
 Branch 9: attempt at a direct corner jump to upper section
 
@@ -1152,7 +1155,7 @@ Branch 8: slightly faster beginning that resync on landing
 Branch 7: attempt at taking no switch at all
 
 # 32-2
-rerecords: 546
+rerecords: 558
 
 
 
@@ -1166,12 +1169,13 @@ Branch 6: first finish
 Branch 5: faster path to the pacelock (slightly slower ending)
 
 # 32-4
-rerecords: 1158
+rerecords: 1209
 
 Branch 9: attempt at jumping on the lower thwump on the way back up
+Branch 8: pj for the end
 
 # 33-0
-rerecords: 263
+rerecords: 265
 
 Branch 8: Jump on left side of mine (tied)
 Branch 9: Left route (slower)
@@ -1182,9 +1186,10 @@ rerecords: 570
 
 
 # 33-2
-rerecords: 494
+rerecords: 513
 
 Branch 9: Improved start (not enough to bat drone bottleneck)
+Branch 5: using lp to get to the switch and attempt to land back on the bb
 
 # 33-3
 rerecords: 526
@@ -3208,4 +3213,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 282022
+# Total rerecords: 282198
