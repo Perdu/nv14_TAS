@@ -912,7 +912,7 @@ rerecords: 465
 
 
 # 23-3
-rerecords: 991
+rerecords: 999
 
 Branch 9: crazy thwump push
 Branch 8: path with a thwump push
@@ -921,7 +921,7 @@ Branch 7: attempt at using the first (right-most) thwump for jump
 Haven't found some workable thing do to with thwumps. I tried jumping on the one before the two switches at the top but that didn't work out. I tried jumping earlier to take the upper switch first but that was slower as well.
 
 # 23-4
-rerecords: 969
+rerecords: 970
 
 Branch 9: bump route
 
@@ -939,7 +939,7 @@ rerecords: 372
 
 
 # 24-2
-rerecords: 1349
+rerecords: 1355
 
 
 
@@ -954,9 +954,9 @@ rerecords: 885
 
 
 # 25-0
-rerecords: 445
+rerecords: 506
 
-
+Branch 9: bb bwj on the way up
 
 # 25-1
 rerecords: 587
@@ -990,9 +990,10 @@ rerecords: 411
 I tried so hard to jump 1f earlier on the left wall, but could not find any workable path in >350 rerecords
 
 # 26-2
-rerecords: 462
+rerecords: 501
 
 Branch 9: alt ending
+Branch 8: some early gain but lost on the way down
 
 # 26-3
 rerecords: 2308
@@ -1060,7 +1061,7 @@ Branch 8: alt route: taking switch 0 first, then high switch 1
 Branch 7: Raif's route
 
 # 28-4
-rerecords: 452
+rerecords: 463
 
 
 
@@ -1133,7 +1134,7 @@ rerecords: 512
 
 
 # 31-3
-rerecords: 451
+rerecords: 453
 
 Branch 9: attempt at a direct corner jump to upper section
 
@@ -1175,20 +1176,22 @@ Branch 9: attempt at jumping on the lower thwump on the way back up
 Branch 8: pj for the end
 
 # 33-0
-rerecords: 265
+rerecords: 281
 
 Branch 8: Jump on left side of mine (tied)
 Branch 9: Left route (slower)
 
 # 33-1
-rerecords: 570
+rerecords: 592
 
 
 
 # 33-2
-rerecords: 513
+rerecords: 551
 
 Branch 9: Improved start (not enough to bat drone bottleneck)
+Branch 8: lowest jump to the switch
+Branch 7: using ceiling push after the switch
 Branch 5: using lp to get to the switch and attempt to land back on the bb
 
 # 33-3
@@ -1197,14 +1200,14 @@ rerecords: 526
 
 
 # 33-4
-rerecords: 250
+rerecords: 254
 
 
 
 # 34-0
-rerecords: 633
+rerecords: 672
 
-
+Branch 9: alt route (slower)
 
 # 34-1
 rerecords: 388
@@ -1217,9 +1220,9 @@ rerecords: 165
 
 
 # 34-3
-rerecords: 965
+rerecords: 991
 
-
+Branch 9: alt ending with turnaround
 
 # 34-4
 rerecords: 2525
@@ -1246,7 +1249,7 @@ Branch 6: attempt at going directly right on the way down
 Branch 4: trying to jump after the lp
 
 # 35-3
-rerecords: 225
+rerecords: 226
 
 Seems already optimal
 
@@ -3213,4 +3216,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 282198
+# Total rerecords: 282472
