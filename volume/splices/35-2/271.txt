@@ -8,6 +8,8 @@ target_region = "452:512,425:445"
 secondary_objective = "max-y"
 require-interaction = ["switch"]
 lookback = 5
+require-jump-frames = "225:235"
+require-jump-region = "330:352,335:365"
 
 
 
