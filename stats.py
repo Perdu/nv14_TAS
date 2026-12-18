@@ -4,6 +4,7 @@
 import sys
 import yaml
 import re
+import subprocess
 
 # Display statistics about the TASing progress
 # Most of this file is from Chatgpt
@@ -11,10 +12,33 @@ import re
 RESET = "\033[0m"
 TAS_FILE = "tas/level_data.yml"
 RTA_FILE = "tas/level_data_rta.yml"
+SPLICES_DIR = "volume/splices"
+
+
+def read_committed_yaml(filename):
+    """Read YAML from the latest commit, ignoring staged and unstaged changes."""
+    content = subprocess.check_output(
+        ["git", "show", f"HEAD:{filename}"],
+        encoding="utf-8"
+    )
+    return yaml.safe_load(content) or {}
+
+
+def count_multi_splicers():
+    """Count distinct levels with a committed multi-splicer.toml file."""
+    files = subprocess.check_output(
+        ["git", "ls-tree", "-r", "--name-only", "-z", "HEAD", "--", SPLICES_DIR + "/"],
+        encoding="utf-8"
+    ).split("\0")
+    pattern = re.compile(rf"{re.escape(SPLICES_DIR)}/([0-9]{{2}}-[0-4])/multi-splicer\.toml")
+    levels = {match.group(1) for path in files if (match := pattern.fullmatch(path))}
+    count = len(levels)
+    print(f"Levels with multi-splicer.toml: {count} ({count / 500 * 100:.2f}%)")
+    return count
+
 
 def count_highscores_and_speedruns(filename, min_opt_level=0):
-    with open(filename, 'r', encoding='utf-8') as f:
-        data = yaml.safe_load(f)
+    data = read_committed_yaml(filename)
 
     highscores = 0
     speedruns = 0
@@ -88,10 +112,8 @@ def display_time_difference(score_type="Speedrun", sort=True, use_color=True, di
     - Speedrun: display frames
     - Highscore: display seconds
     """
-    with open(TAS_FILE, 'r', encoding='utf-8') as f:
-        levels_data = yaml.safe_load(f)
-    with open(RTA_FILE, 'r', encoding='utf-8') as f:
-        rta_data = yaml.safe_load(f)
+    levels_data = read_committed_yaml(TAS_FILE)
+    rta_data = read_committed_yaml(RTA_FILE)
     
     total_tas = 0
     total_rta = 0
@@ -355,8 +377,7 @@ def display_episode_grid(filename, score_type="Speedrun", min_opt_level=0, use_g
         score_type (str): "Speedrun" or "Highscore".
         use_gradient (bool): Whether to use RGB gradient colors.
     """
-    with open(filename, 'r', encoding='utf-8') as f:
-        data = yaml.safe_load(f)
+    data = read_committed_yaml(filename)
 
     # Each episode has 5 levels: 0–4
     episodes = {f"{i:02d}": [False]*5 for i in range(100)}
@@ -401,7 +422,9 @@ def display_episode_grid(filename, score_type="Speedrun", min_opt_level=0, use_g
 
 
 if __name__ == "__main__":
-    filename = "tas/level_data.yml"
+    filename = TAS_FILE
+    count_multi_splicers()
+    print()
     count_highscores_and_speedruns(filename, min_opt_level=0)
     count_highscores_and_speedruns(filename, min_opt_level=4)
     count_highscores_and_speedruns(filename, min_opt_level=5)
