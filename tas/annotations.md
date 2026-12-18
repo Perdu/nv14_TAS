@@ -912,7 +912,7 @@ rerecords: 465
 
 
 # 23-3
-rerecords: 999
+rerecords: 1001
 
 Branch 9: crazy thwump push
 Branch 8: path with a thwump push
@@ -954,7 +954,7 @@ rerecords: 885
 
 
 # 25-0
-rerecords: 506
+rerecords: 525
 
 Branch 9: bb bwj on the way up
 
@@ -1161,7 +1161,7 @@ rerecords: 558
 
 
 # 32-3
-rerecords: 659
+rerecords: 694
 
 Branch 9: best attempt at skipping first drone
 Branch 8: landing faster in the beginning
@@ -1240,7 +1240,7 @@ rerecords: 922
 
 
 # 35-2
-rerecords: 2996
+rerecords: 3011
 
 Branch 9: alt route for the end, slower
 Branch 8: jumping 1f earlier on the right wall, but somehow slower
@@ -1249,7 +1249,7 @@ Branch 6: attempt at going directly right on the way down
 Branch 4: trying to jump after the lp
 
 # 35-3
-rerecords: 226
+rerecords: 229
 
 Seems already optimal
 
@@ -3216,4 +3216,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 282472
+# Total rerecords: 282546
