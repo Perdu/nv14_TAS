@@ -1,0 +1,12 @@
+[local]
+search = "population"
+target_frame = 198
+range = "88:198"
+simulate-enemies = true
+target_region = "193:233,449:469"
+objective = "min-vy"
+# require-interaction = ["testdoor:0"]
+vy-window = ":-6"
+require-drone-detection = "drone:1"
+require-drone-detection-frames = "160:172"
+velocity-frames = "183:186"
