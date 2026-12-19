@@ -1,9 +1,10 @@
 [local]
 search = "population"
 target_frame = 597
-range = "531:597"
+range = "470:597"
 target_region = "514:534,237:262"
-simulate-enemies = false
+simulate-enemies = true
 objective = "earliest-arrival"
 secondary_objective = "max-x"
 require-interaction = ["testdoor:4"]
+vy-window = ":0"
