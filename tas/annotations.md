@@ -954,7 +954,7 @@ rerecords: 885
 
 
 # 25-0
-rerecords: 525
+rerecords: 532
 
 Branch 9: bb bwj on the way up
 
@@ -996,7 +996,7 @@ Branch 9: alt ending
 Branch 8: some early gain but lost on the way down
 
 # 26-3
-rerecords: 2308
+rerecords: 2338
 
 F9: rta sr route, incomplete, slower
 
@@ -1205,7 +1205,7 @@ rerecords: 254
 
 
 # 34-0
-rerecords: 672
+rerecords: 688
 
 Branch 9: alt route (slower)
 
@@ -1230,17 +1230,17 @@ rerecords: 2525
 
 
 # 35-0
-rerecords: 595
+rerecords: 658
 
-
+Brnach 9: 4f faster to the right wall, but gets a higher wj (I don't understand why)
 
 # 35-1
-rerecords: 922
+rerecords: 948
 
 
 
 # 35-2
-rerecords: 3011
+rerecords: 3027
 
 Branch 9: alt route for the end, slower
 Branch 8: jumping 1f earlier on the right wall, but somehow slower
@@ -1254,24 +1254,24 @@ rerecords: 229
 Seems already optimal
 
 # 35-4
-rerecords: 1252
+rerecords: 1285
 
 
 
 # 36-0
-rerecords: 1510
+rerecords: 1549
 
-
+Branch 8: attempt at using earlier bb for bwj
 
 # 36-1
-rerecords: 768
+rerecords: 792
 
-
+Branch 9: wtf push by the bb+corner
 
 # 36-2
-rerecords: 665
+rerecords: 702
 
-
+Branch 9: earlier way to the wall
 
 # 36-3
 rerecords: 1671
@@ -1283,23 +1283,23 @@ Getting over the first drone to start on the left column is slower (+ we end up 
 Slowing down to get detected by the drone we have to avoid on the way up is slower.
 
 # 36-4
-rerecords: 558
+rerecords: 560
 
 
 
 # 37-0
-rerecords: 85
+rerecords: 88
 
 Well, kryX-orange's 0th is maxed
 I can get a slight push down, but it's far from being enough to save a frame
 
 # 37-1
-rerecords: 0
+rerecords: 29
 
 
 
 # 37-2
-rerecords: 55
+rerecords: 56
 
 This level is maxed out, we're 1.10 pixels away from saving a frame
 
@@ -1542,7 +1542,7 @@ Branch 9: attempt at getting switch1 and switch in one jump
 Branch 8: attempt at bbcd on first bb
 
 # 44-4
-rerecords: 212
+rerecords: 230
 
 A bit hell to optimize because of the successions weird angles, steering and going back. A better bruteforcer may find better solutions
 
@@ -1813,7 +1813,7 @@ rerecords: 276
 
 
 # 52-2
-rerecords: 576
+rerecords: 611
 
 Branch 9: going inbetween the drones in the beginning
 Branch 8: alt ending, a bit slower
@@ -1821,6 +1821,7 @@ Branch 7: faster way to the switch I couldn't propagate back to the way down (be
 Branch 6: another alt ending
 Branch 5: another alt ending (simple jump on lp)
 Branch 4: different ending
+Branch 3: earlier switch but the turret gets in the way
 
 # 52-3
 rerecords: 0
@@ -1899,12 +1900,14 @@ rerecords: 425
 
 
 # 55-0
-rerecords: 1646
+rerecords: 1809
 
 Branch 9: faster beginning using thwump boost
+Branch 8: faster beginning but failing at propagating gains because of the top drone. Going up to switch 4 and waiting for the drone
+Branch 7: faster beginning, turnaround at switch 4
 
 # 55-1
-rerecords: 361
+rerecords: 381
 
 This level has so many possibilities, along with so many resync points. This could do level with a physic-based bruteforcer @todo
 
@@ -1947,7 +1950,7 @@ rerecords: 70
 Branch 9: attempt at direct jump to the rcj to the switch
 
 # 56-3
-rerecords: 100
+rerecords: 155
 
 Branch 9: switch3, switch, switch2
 Branch 8: attempt at clipping through the door by falling
@@ -1981,7 +1984,7 @@ rerecords: 111
 F9: Going high over middle. Unable to get past mine and drone.
 
 # 57-2
-rerecords: 76
+rerecords: 128
 
 Branch 9: attempt at taking switch 3 later with speed boost
 Branch 7: faster way to the pacelock
@@ -2034,7 +2037,7 @@ Branch 3: bwj to the way up
 Branch 2: 
 
 # 59-0
-rerecords: 180
+rerecords: 193
 
 This level is maxed out already... Or not???
 
@@ -2559,7 +2562,7 @@ rerecords: 0
 
 
 # 77-3
-rerecords: 707
+rerecords: 735
 
 Branch 2: bb bwj on first bb
 Branch 3: lower bb bwj on second bb
@@ -2751,7 +2754,7 @@ Branch 8: launch into orbit
 Branches 4-7: more attempts at starting with a wj to get a direct path back to the door
 
 # 84-1
-rerecords: 434
+rerecords: 480
 
 Branch 9: alt route: taking switch 2 before switch 1
 Branch 8: test using the lower route to the switch
@@ -3216,4 +3219,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 282546
+# Total rerecords: 283302
