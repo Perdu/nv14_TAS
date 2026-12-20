@@ -1,0 +1,11 @@
+[local]
+search = "population"
+target_frame = 433
+range = "332:433"
+simulate-enemies = true
+objective = "earliest-detection"
+target-object = "thwump:3"
+# target_region = "728:748,496:536"
+secondary_objective = "max-x"
+require-interaction = ["switch"]
+lookback = 4
