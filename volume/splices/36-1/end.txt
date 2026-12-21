@@ -1,7 +1,7 @@
 [local]
 search = "population"
-target_frame = 426
-range = "326:426"
+target_frame = 436
+range = "326:436"
 simulate-enemies = true
 objective = "earliest-interaction"
 target-object = "exit:0"
