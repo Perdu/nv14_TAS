@@ -452,7 +452,7 @@ rerecords: 1099
 We can reproduce RTA strategy of using the slope to propel ourselves after the switch, but the turret kills us. If we jump higher, it's slightly lower than current strategy.
 
 # 10-0
-rerecords: 1522
+rerecords: 1523
 
 Branch 9: optimized first jump
 Branch 8: stlightly better walljump but the stumble is worse
@@ -460,14 +460,14 @@ Branch 8: stlightly better walljump but the stumble is worse
 The stumble saves 1 pixel
 
 # 10-1
-rerecords: 450
+rerecords: 452
 
 The best setup for the lpwj gets us too much to the left and we stumble over the platform, which makes us die later. We have to slow a little bit by removing a left frame.
 
 We're still 2.65 pixels from the door, I don't think it's possible to save one more frame
 
 # 10-2
-rerecords: 1325
+rerecords: 1326
 
 Branch 9: bbbwj + bbwj (4f slower)
 Branch 8: double bb
@@ -475,14 +475,15 @@ Branch 7: triple bb
 Branch 6: triple bb + cj (doesn't lead anywhere)
 
 # 10-3
-rerecords: 61
+rerecords: 65
 
 0.81 pixels away from saving an additional frame!
 
 # 10-4
-rerecords: 321
+rerecords: 490
 
-
+Branch 8: alt route 2
+Branch 7: faster beginning of branch 8
 
 # 11-0
 rerecords: 692
@@ -1254,17 +1255,17 @@ rerecords: 229
 Seems already optimal
 
 # 35-4
-rerecords: 1285
+rerecords: 1293
 
 
 
 # 36-0
-rerecords: 1549
+rerecords: 1551
 
 Branch 8: attempt at using earlier bb for bwj
 
 # 36-1
-rerecords: 792
+rerecords: 817
 
 Branch 9: wtf push by the bb+corner
 
@@ -1283,9 +1284,9 @@ Getting over the first drone to start on the left column is slower (+ we end up 
 Slowing down to get detected by the drone we have to avoid on the way up is slower.
 
 # 36-4
-rerecords: 560
+rerecords: 582
 
-
+Branch 9: alt route following RTA path on the way down
 
 # 37-0
 rerecords: 88
@@ -1294,9 +1295,12 @@ Well, kryX-orange's 0th is maxed
 I can get a slight push down, but it's far from being enough to save a frame
 
 # 37-1
-rerecords: 29
+rerecords: 209
 
-
+Branch 9: attempt at getting a bwj
+branch 8: over the thwumps then left
+Branch 7: left route for the end (rta route)
+Branch 6: being squeezed into the end by upper thwump
 
 # 37-2
 rerecords: 56
@@ -1900,7 +1904,7 @@ rerecords: 425
 
 
 # 55-0
-rerecords: 1809
+rerecords: 1819
 
 Branch 9: faster beginning using thwump boost
 Branch 8: faster beginning but failing at propagating gains because of the top drone. Going up to switch 4 and waiting for the drone
@@ -1950,11 +1954,12 @@ rerecords: 70
 Branch 9: attempt at direct jump to the rcj to the switch
 
 # 56-3
-rerecords: 155
+rerecords: 176
 
 Branch 9: switch3, switch, switch2
 Branch 8: attempt at clipping through the door by falling
 Branch 7: best attempt at clipping through the final door
+Branch 6: earlier thwump clip in the end but slower ending
 
 # 56-4
 rerecords: 1835
@@ -3219,4 +3224,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 283302
+# Total rerecords: 283747
