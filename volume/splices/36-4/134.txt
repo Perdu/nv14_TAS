@@ -1,0 +1,14 @@
+[local]
+search = "population"
+target_frame = 144
+range = "64:144"
+simulate-enemies = false
+objective = "earliest-arrival"
+target_region = "524:544,23:93"
+secondary_objective = "min-x"
+# require-interaction = ["testdoor:0"]
+require-jump-frames = "120:130"
+require-jump-region = "572:602,72:112"
+
+
+
