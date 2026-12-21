@@ -1,0 +1,11 @@
+[local]
+search = "population"
+target_frame = 444
+range = "362:444"
+simulate-enemies = false
+objective = "min-vx"
+target_region = "673:693,431:501"
+require-interaction = ["testdoor:2"]
+velocity-frames = "425:429"
+
+
