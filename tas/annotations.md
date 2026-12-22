@@ -452,7 +452,7 @@ rerecords: 1099
 We can reproduce RTA strategy of using the slope to propel ourselves after the switch, but the turret kills us. If we jump higher, it's slightly lower than current strategy.
 
 # 10-0
-rerecords: 1523
+rerecords: 1528
 
 Branch 9: optimized first jump
 Branch 8: stlightly better walljump but the stumble is worse
@@ -460,7 +460,7 @@ Branch 8: stlightly better walljump but the stumble is worse
 The stumble saves 1 pixel
 
 # 10-1
-rerecords: 452
+rerecords: 454
 
 The best setup for the lpwj gets us too much to the left and we stumble over the platform, which makes us die later. We have to slow a little bit by removing a left frame.
 
@@ -486,12 +486,12 @@ Branch 8: alt route 2
 Branch 7: faster beginning of branch 8
 
 # 11-0
-rerecords: 692
+rerecords: 696
 
 heightless cj coming down on the left was one frame slower
 
 # 11-1
-rerecords: 2121
+rerecords: 2169
 
 I tried turning right in the very beginning before goign left but it wasn't really giving anything better. I land the fastest this way (and cj don't give a good enough angle)
 
@@ -499,12 +499,13 @@ Double jump on the bb is faster than simple jump
 
 Jumping later after the fall to double jump earlier gives a poor angle
 
-Double cj on bb on the way up to the exit -> useless (branch 9)
+Branch 9: taking switches 6 and 4
 Branch 8: using a corner shove to take the top door instead of the lower one. Unfortunately, you can't leave the exit section
 Branch 7: original run with bwj
+Double cj on bb on the way up to the exit -> useless (branch 9) (overwritten)
 
 # 11-2
-rerecords: 870
+rerecords: 872
 
 We can do a bigger jump in the beginning and land on the next platform, but we don't get a good angle to get directly to the switch without touching the third platform (branch 8)
 
@@ -522,7 +523,7 @@ rerecords: 672
 
 
 # 11-4
-rerecords: 140
+rerecords: 142
 
 kryX-orange's 0th is maxed, I only improved subpixel
 
@@ -1211,17 +1212,17 @@ rerecords: 688
 Branch 9: alt route (slower)
 
 # 34-1
-rerecords: 388
+rerecords: 425
 
 
 
 # 34-2
-rerecords: 165
+rerecords: 167
 
 
 
 # 34-3
-rerecords: 991
+rerecords: 1001
 
 Branch 9: alt ending with turnaround
 
@@ -1289,7 +1290,7 @@ rerecords: 582
 Branch 9: alt route following RTA path on the way down
 
 # 37-0
-rerecords: 88
+rerecords: 90
 
 Well, kryX-orange's 0th is maxed
 I can get a slight push down, but it's far from being enough to save a frame
@@ -3224,4 +3225,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 283747
+# Total rerecords: 283861
