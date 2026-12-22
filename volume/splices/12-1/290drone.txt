@@ -1,0 +1,12 @@
+[local]
+search = "population"
+target_frame = 300
+range = "121:300"
+simulate-enemies = true
+objective = "earliest-arrival"
+target_region = "217:237,354:394"
+secondary_objective = "min-x"
+require-interaction = ["switch"]
+require-drone-detection = "drone:2"
+require-drone-detection-frames = "270:285"
+
