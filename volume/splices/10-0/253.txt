@@ -6,7 +6,7 @@ simulate-enemies = false
 objective = "earliest-arrival"
 target_region = "617:637,90:130"
 secondary_objective = "min-x"
-# require-interaction = ["testdoor:0"]
+require-interaction = ["switch"]
 
 
 
