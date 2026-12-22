@@ -7,6 +7,8 @@ objective = "earliest-arrival"
 target_region = "298:318,146:226"
 secondary_objective = "max-x"
 require-interaction = ["switch", "testdoor:1", "testdoor:2", "testdoor:5"]
+require-jump-frames = "331:341"
+require-jump-region = "205:245,126:170"
 
 
 
