@@ -45,6 +45,7 @@ def test_queue_entries_are_only_tas_arguments(line):
     "/bin/true",
     "echo 78-4 m",
     "78-4 m 'unterminated",
+    "STOP",
     "",
 ])
 def test_reject_other_programs_and_malformed_quoting(line):
@@ -143,6 +144,38 @@ def test_atomic_claims_skip_doing_and_completed_entries(tmp_path):
     assert queue.done.read_text().splitlines() == ["first", "second"]
 
 
+def test_stop_priority_and_consumes_one_instruction(tmp_path):
+    queue = Queue(tmp_path)
+    queue.todo.write_text("# commands\nfirst\n  stop  \nSTOP\nsecond\n")
+    queue.doing.write_text("active\n")
+    queue.done.write_text("previous\n")
+    assert queue.claim() == ("STOP", True)
+    assert queue.todo.read_text().splitlines() == ["# commands", "first", "STOP", "second"]
+    assert queue.doing.read_text() == "active\n"
+    assert queue.done.read_text() == "previous\n"
+    assert queue.claim() == ("STOP", True)
+    assert queue.claim() == ("first", True)
+    assert queue.claim() == ("second", True)
+    assert queue.claim() == (None, True)
+
+
+def test_stop_command_enqueues_under_lock_and_status(tmp_path, capsys):
+    from optimiser_queue import main
+
+    queue = Queue(tmp_path)
+    queue.todo.write_text("m 12-1\n")
+    base = ["--queue-dir", str(tmp_path)]
+    assert main([*base, "stop"]) == 0
+    assert main([*base, "stop"]) == 0
+    assert queue.todo.read_text().splitlines() == ["STOP", "STOP", "m 12-1"]
+    capsys.readouterr()
+    assert main([*base, "status"]) == 0
+    status = capsys.readouterr().out
+    assert "todo.txt: 1 command(s), 2 pending STOP instruction(s)" in status
+    assert "  1. m 12-1" in status
+    assert ". STOP" not in status
+
+
 def test_requeue_clears_stale_original_after_partial_claim(tmp_path):
     queue = Queue(tmp_path)
     queue.todo.write_text("original\nnext\n")
@@ -219,6 +252,67 @@ Path(f"{name}.finished").write_text(str(time.time()))
     start = [float((tmp_path / f"{i}-1.started").read_text()) for i in range(6)]
     end = [float((tmp_path / f"{i}-1.finished").read_text()) for i in range(6)]
     assert min(end) < max(start)  # real overlap, not just interleaved claiming
+
+
+def test_stop_next_requesting_worker_without_interrupting_levels(tmp_path):
+    runner_script = _tool_script(tmp_path, '''\
+import sys, time
+from pathlib import Path
+name = sys.argv[-1]
+Path(f"{name}.started").touch()
+release = Path(f"{name}.release")
+deadline = time.monotonic() + 10
+while not release.exists() and time.monotonic() < deadline:
+    time.sleep(.025)
+if not release.exists():
+    sys.exit(2)
+Path(f"{name}.finished").touch()
+''')
+    names = [f"{i}-1" for i in range(4)]
+    lines = [f"m {name}" for name in names]
+    queue = Queue(tmp_path)
+    queue.todo.write_text("\n".join(lines) + "\n")
+    base = [sys.executable, str(runner_script), "--queue-dir", str(tmp_path),
+            "--cwd", str(tmp_path)]
+    procs = [subprocess.Popen([*base, "run", "--poll", ".05"],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True) for _ in range(3)]
+
+    def wait_for(predicate):
+        deadline = time.monotonic() + 5
+        while not predicate() and time.monotonic() < deadline:
+            time.sleep(.025)
+        assert predicate()
+
+    try:
+        wait_for(lambda: all((tmp_path / f"{n}.started").exists() for n in names[:3]))
+        subprocess.run([*base, "stop"], check=True, capture_output=True, timeout=5)
+        assert queue.todo.read_text().splitlines() == ["STOP", lines[3]]
+        assert all(p.poll() is None for p in procs)
+        assert set(queue.doing.read_text().splitlines()) == set(lines[:3])
+        (tmp_path / f"{names[0]}.release").touch()
+        wait_for(lambda: sum(p.poll() is not None for p in procs) == 1)
+        assert (tmp_path / f"{names[0]}.finished").exists()
+        assert not (tmp_path / f"{names[3]}.started").exists()
+        assert queue.todo.read_text().splitlines() == [lines[3]]
+        assert queue.done.read_text().splitlines() == [lines[0]]
+        assert set(queue.doing.read_text().splitlines()) == set(lines[1:3])
+        for name in names[1:]:
+            (tmp_path / f"{name}.release").touch()
+        outputs = [p.communicate(timeout=10)[0] for p in procs]
+    finally:
+        for name in names:
+            (tmp_path / f"{name}.release").touch()
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+    assert all(p.returncode == 0 for p in procs), outputs
+    assert sum("STOP instruction consumed" in output for output in outputs) == 1
+    assert all((tmp_path / f"{name}.finished").exists() for name in names)
+    assert queue.todo.read_text() == ""
+    assert queue.doing.read_text() == ""
+    assert sorted(queue.done.read_text().splitlines()) == sorted(lines)
 
 
 def test_legacy_full_command_is_not_launched(tmp_path):

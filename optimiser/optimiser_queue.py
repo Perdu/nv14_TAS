@@ -7,6 +7,12 @@ in todo.txt, then launch
 always invoke the tas.py beside this runner with the current Python interpreter;
 --cwd selects its working directory and --queue-dir selects queue storage.
 
+To stop exactly one runner after its current level, use
+``python3 optimiser_queue.py stop`` or add a line containing only STOP to
+todo.txt. The next runner requesting work consumes one STOP and exits; any
+queued level tasks and other running optimisers remain unaffected. Each
+additional STOP stops another runner.
+
 Ctrl+C stops only this runner's process group, then requeues the remaining
 named-splice rounds starting at the last observed splice. On a hard crash,
 ``status`` and ``recover --line N --force`` provide explicit recovery. A .lock
@@ -52,6 +58,7 @@ _TAS_MODES = {
     "auto-local", "random-splicer", "multi-splicer", "merge-repair",
 }
 _LEVEL = re.compile(r"\d+-\d+\Z")
+_STOP = "STOP"
 
 
 def _tas_arguments(command: str) -> list[str]:
@@ -81,8 +88,13 @@ def _commands(path: Path) -> list[str]:
         return []
 
 
+def _is_stop_instruction(line: str) -> bool:
+    return line.strip().upper() == _STOP
+
+
 def _is_command(line: str) -> bool:
-    return bool(line.strip()) and not line.lstrip().startswith("#")
+    return (bool(line.strip()) and not line.lstrip().startswith("#")
+            and not _is_stop_instruction(line))
 
 
 def _write_lines(path: Path, lines: list[str]) -> None:
@@ -141,8 +153,17 @@ class Queue:
         with _locked(self.directory):
             return (_commands(self.todo), _commands(self.doing), _commands(self.done))
 
+    def request_stop(self) -> None:
+        """Queue one graceful worker exit, even if another STOP is pending."""
+        with _locked(self.directory):
+            _write_lines(self.todo, [_STOP, *_commands(self.todo)])
+
     def claim(self) -> tuple[str | None, bool]:
-        """Return (new command or None, outstanding work). Never double-claim."""
+        """Return (command, STOP, or None; outstanding work). Never double-claim.
+
+        A STOP is a control instruction, not a TAS job. It takes precedence
+        over level tasks regardless of where it was inserted in todo.txt.
+        """
         with _locked(self.directory):
             todo, doing, done = (_commands(self.todo), _commands(self.doing), _commands(self.done))
             # A hard kill after writing done.txt but before clearing doing.txt
@@ -156,6 +177,13 @@ class Queue:
             todo_clean = [line for line in todo if not (_is_command(line) and line in completed)]
             if todo_clean != todo:
                 _write_lines(self.todo, todo_clean)
+            # Claim one stop token under the same lock as level tasks. Remove
+            # by index (not by value): several identical STOPs must stop several
+            # workers, not be collapsed into one as duplicate tasks would be.
+            for index, line in enumerate(todo_clean):
+                if _is_stop_instruction(line):
+                    _write_lines(self.todo, todo_clean[:index] + todo_clean[index + 1:])
+                    return _STOP, True
             for command in todo_clean:
                 if not _is_command(command) or command in doing:
                     continue
@@ -392,6 +420,9 @@ def _run_command(command: str, cwd: Path, log: Path, grace: float) -> tuple[int,
 def run_worker(queue: Queue, cwd: Path, poll: float, grace: float, once: bool) -> int:
     while True:
         command, outstanding = queue.claim()
+        if command == _STOP:
+            print("[queue] STOP instruction consumed; exiting this runner", flush=True)
+            return 0
         if command is None:
             if not outstanding:
                 print("[queue] all tasks complete", flush=True)
@@ -458,6 +489,7 @@ def main(argv: list[str] | None = None) -> int:
     runner.add_argument("--poll", type=float, default=2.0, help="idle check period in seconds")
     runner.add_argument("--interrupt-grace", type=float, default=30.0,
                         help="seconds for child to save/exit after Ctrl+C")
+    commands.add_parser("stop", help="stop one runner at its next queue claim, without interrupting its level")
     commands.add_parser("status", help="show queued, running, and completed commands")
     recovery = commands.add_parser("recover", help="manually requeue a stopped/crashed entry")
     recovery.add_argument("--line", type=int, required=True, help="one-based doing.txt command number")
@@ -468,10 +500,16 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 2
     queue = Queue(args.queue_dir)
+    if args.action == "stop":
+        queue.request_stop()
+        print("[queue] queued one STOP; the next runner to request work will exit", flush=True)
+        return 0
     if args.action == "status":
         for name, lines in zip(("todo", "doing", "done"), queue.snapshot()):
             active = [line for line in lines if _is_command(line)]
-            print(f"{name}.txt: {len(active)} command(s)")
+            stops = sum(_is_stop_instruction(line) for line in lines) if name == "todo" else 0
+            suffix = f", {stops} pending STOP instruction(s)" if stops else ""
+            print(f"{name}.txt: {len(active)} command(s){suffix}")
             for i, command in enumerate(active, 1):
                 print(f"  {i}. {command}")
         return 0
