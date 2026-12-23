@@ -5351,12 +5351,21 @@ def _check_input_splices(level: Level, frames: Sequence[InputFrame],
 
 
 def _inter_round_multisplicer_auto_enabled(args: argparse.Namespace) -> bool:
-    """Only complete named-route searches get whole-level Auto passes."""
-    return not (args.auto_ls_splice or args.auto_splice_merge_only
-                or args.auto_splice_merge_repair_only
-                or args.auto_splice_single is not None
-                or args.auto_splice_stop is not None
-                or args.auto_splice_no_inter_round_auto)
+    """Only complete multi-stage routes get additional whole-level Auto passes."""
+    # The standalone Hybrid/Both shortcuts reuse the named-route coordinator
+    # with one goal. So do explicit one-file Auto/Local/Hybrid searches.
+    # Their own backend stopping policy still applies, but must not be followed
+    # (or interrupted between rounds) by an unrelated global Auto campaign.
+    primary = tuple(args.auto_splice_files or ())
+    alternate = (() if args.auto_splice_skip_alt_route else
+                 tuple(args.auto_splice_alt_route or ()))
+    multi_stage = len(primary) > 1 or len(alternate) > 1
+    return (multi_stage and not getattr(args, "_both_mode", False)
+            and not (args.auto_ls_splice or args.auto_splice_merge_only
+                     or args.auto_splice_merge_repair_only
+                     or args.auto_splice_single is not None
+                     or args.auto_splice_stop is not None
+                     or args.auto_splice_no_inter_round_auto))
 
 
 def _promote_verified_global_auto_splice_bests(

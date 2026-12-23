@@ -11,7 +11,7 @@ from nv14_engine import InputFrame
 
 
 def _args(*extra):
-    return cli.build_parser().parse_args(["auto", "replay.ltm", "--auto-random-splice", "--auto-splice-mode", "user", "--auto-splice-files", "end", *extra])
+    return cli.build_parser().parse_args(["auto", "replay.ltm", "--auto-random-splice", "--auto-splice-mode", "user", "--auto-splice-files", "478,end", *extra])
 
 
 def _test_eval(frames, *, distance=1.0, complete=True):
@@ -29,6 +29,51 @@ def test_inter_round_auto_skip_modes_and_opt_out():
                     ("--single-splice", "478"), ("--merge",),
                     ("--repair",), ("-l",)):
         assert not cli._inter_round_multisplicer_auto_enabled(_args(*options))
+
+
+@pytest.mark.parametrize("backend", ["endpoint-auto", "local", "hybrid", "both"])
+def test_single_named_goal_does_not_run_whole_level_auto(tmp_path, monkeypatch, backend):
+    import sys
+    import nv14_user_splice as us
+    from tests.test_user_splice_list_summary import _setup
+
+    _, _, _, _, _, argv = _setup(tmp_path)
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(config_path.read_text().replace(
+        'splice-files=["230","end"]', 'splice-files=["end"]').replace(
+        'splice-search="both"', f'splice-search="{backend}"'))
+    args = cli.parse_arguments(argv[1:])
+    assert not cli._inter_round_multisplicer_auto_enabled(args)
+
+    calls = []
+    def search(_level, frames, stages, config, **kwargs):
+        assert tuple(stage.name for stage in stages) == ("end",)
+        assert kwargs["between_rounds"] is None
+        calls.append(backend)
+        return us.UserSpliceResult(tuple(frames), 0, 0, 0)
+
+    monkeypatch.setattr(us, "optimise_user_splices", search)
+    monkeypatch.setattr(cli, "_run_inter_round_multisplicer_auto",
+                        lambda *a, **k: pytest.fail("unexpected global Auto"))
+    monkeypatch.setattr(sys, "argv", argv)
+    cli.main()
+    assert calls == [backend]
+
+
+@pytest.mark.parametrize("mode", ["hybrid", "both"])
+def test_single_goal_shortcut_disables_global_auto(tmp_path, mode):
+    goal = tmp_path / "end.txt"
+    goal.write_text('[local]\nobjective="min-x"\ntarget-frame=10\nrange="0:10"\n')
+    args = cli.parse_arguments([mode, "replay.ltm", "--goal-config", str(goal)])
+    assert not cli._inter_round_multisplicer_auto_enabled(args)
+
+
+def test_one_primary_goal_with_multi_stage_alt_route_still_polishes():
+    args = _args("--auto-splice-files", "end",
+                 "--splice-alt-route", "alt,end")
+    assert cli._inter_round_multisplicer_auto_enabled(args)
+    args.auto_splice_skip_alt_route = True
+    assert not cli._inter_round_multisplicer_auto_enabled(args)
 
 
 def test_global_auto_stagnation_rounds_config_and_cli(tmp_path):
