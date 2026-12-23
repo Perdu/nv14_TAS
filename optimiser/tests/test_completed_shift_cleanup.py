@@ -225,9 +225,10 @@ def test_global_auto_ltm_stage_companion_keeps_neutral_completion_tail(tmp_path,
     database.write_text(f'$00-0 Test#tests##{level.source_level_string}#\n')
     goals = tmp_path / 'goals'
     goals.mkdir()
+    (goals / 'first.txt').write_text('[local]\nobjective="max-x"\ntarget-frame=10\nrange="0:10"\n')
     (goals / 'end.txt').write_text('[local]\nobjective="max-x"\ntarget-frame=60\nrange="0:60"\n')
     cfg = tmp_path / 'config.toml'
-    cfg.write_text('[auto]\nsplice-files=["end"]\nsplice-iterations=1\nsplice-rounds=1\nruns=1\n')
+    cfg.write_text('[auto]\nsplice-files=["first","end"]\nsplice-iterations=1\nsplice-rounds=1\nruns=1\n')
     output, packed = tmp_path / 'optim.ltm', tmp_path / '00-0.txt'
     monkeypatch.setattr(us, 'optimise_user_splices',
                         lambda _level, frames, stages, config, **kwargs:
@@ -257,3 +258,100 @@ def test_global_auto_ltm_stage_companion_keeps_neutral_completion_tail(tmp_path,
         saved = tuple(editable_frames(decode_complex_replay(text_path.read_text().strip()).frames))
         assert saved == expected
         _assert_equivalent(level, dirty, saved)
+
+
+def test_terminal_goal_can_clean_hold_crossing_exit_without_editing_suffix():
+    level, dirty, expected = _completed_hold()
+    finish = len(dirty)
+    tail = (InputFrame(right=True, jump=True),) * 8
+    padded = dirty + tail
+    assert evaluate_replay_with_sentinel(level, padded).finish_tick == finish
+    clean = clean_ineffective_air_jumps(
+        level, padded, editable_ranges=((0, finish),),
+        terminal_goal_frame=finish)
+    expected_padded = expected + (InputFrame(right=True),) + tail[1:]
+    assert clean == expected_padded
+    assert clean[finish + 1:] == padded[finish + 1:]
+    _assert_equivalent(level, dirty, clean[:finish])
+    # Canonical terminal body, even if the last serialized key is held.
+    assert clean_ineffective_air_jumps(
+        level, dirty, editable_ranges=((0, finish),),
+        terminal_goal_frame=finish) == expected
+    # A range that starts inside the pulse is still protected.
+    assert clean_ineffective_air_jumps(
+        level, padded, editable_ranges=((3, finish),),
+        terminal_goal_frame=finish) == padded
+    # An earlier live splice may not rewrite crossing pulses.
+    assert clean_ineffective_air_jumps(
+        level, padded, editable_ranges=((0, 60),),
+        terminal_goal_frame=60) == padded
+
+
+def test_standalone_hybrid_cleans_final_and_named_end_outputs(tmp_path, monkeypatch):
+    import nv14_user_splice as us
+    from nv14_endpoint import EndpointGoal, EndpointEvaluator
+    from nv14_objectives import resolve_interaction_target
+
+    level, dirty, expected = _completed_hold()
+    finish = len(dirty)
+    padded = dirty + (InputFrame(right=True, jump=True),) * 8
+    slow = (InputFrame(),) * 2 + padded[:-2]
+    assert evaluate_replay_with_sentinel(level, slow).finish_tick == finish + 2
+    goal_path = tmp_path / 'end.txt'
+    goal_path.write_text('[local]\nobjective="earliest-interaction"\n'
+                         'target-object="exit:0.door"\n'
+                         'secondary-objective="min-exit-distance"\n'
+                         'target-frame=79\nrange="0:79"\n')
+    goal = EndpointGoal(79, 'earliest-interaction',
+                        interaction_target=resolve_interaction_target(level, 'exit:0.door'),
+                        secondary_objective='min-exit-distance')
+    assert EndpointEvaluator(level, goal).evaluate(padded).frame == finish
+    source_path = _write_input(tmp_path / 'source.txt', level, slow)
+    output = tmp_path / 'best.txt'
+    monkeypatch.setattr(us, '_search_stage',
+                        lambda *a, **k: (((padded, finish),), 1, 1))
+    monkeypatch.setattr(sys, 'argv', [
+        'optimize_replay.py', 'hybrid', str(source_path),
+        '--goal-config', str(goal_path), '--output', str(output),
+        '--workers', '1', '--iterations', '1',
+    ])
+    cli.main()
+    for path in (output, tmp_path / 'best_end.txt', tmp_path / 'best_end.session.txt'):
+        saved = _read_output(path)
+        # All three publications keep the user's tail and remove only the
+        # verified inert portion of Shift before / at actual completion.
+        assert saved[:finish] == expected
+        assert not saved[finish].jump
+        assert saved[finish + 1:] == slow[finish + 1:]
+        assert evaluate_replay_with_sentinel(level, saved).finish_tick == finish
+
+
+def test_terminal_endpoint_output_allows_only_shift_latch_to_differ():
+    from dataclasses import replace
+    from nv14_endpoint import EndpointGoal, verify_endpoint
+    from nv14_objectives import resolve_interaction_target
+
+    level, dirty, expected = _completed_hold()
+    finish = len(dirty)
+    padded = dirty + (InputFrame(right=True, jump=True),) * 8
+    goal = EndpointGoal(
+        79, 'earliest-interaction',
+        interaction_target=resolve_interaction_target(level, 'exit:0.door'),
+        secondary_objective='min-exit-distance')
+    evaluation = verify_endpoint(level, padded, goal)
+    cleaned, checked = cli._clean_verified_endpoint_output(
+        level, padded, goal, evaluation, editable_ranges=((0, 79),),
+        python_resimulate=True)
+    assert cleaned[:finish] == expected
+    assert not cleaned[finish].jump
+    assert cleaned[finish + 1:] == padded[finish + 1:]
+    assert checked.objective_key == evaluation.objective_key
+    # Ordinary strict verification still rejects the altered held-key state.
+    with pytest.raises(ValueError, match='state_key'):
+        verify_endpoint(level, cleaned, goal, expected=evaluation)
+    # Even explicitly allowed terminal cleanup may not change ANY other byte.
+    key = bytearray(evaluation.state_key)
+    key[16] ^= 1  # player x (first serialized double)
+    with pytest.raises(ValueError, match='state_key'):
+        verify_endpoint(level, cleaned, goal, expected=replace(evaluation, state_key=bytes(key)),
+                        allow_terminal_shift_history_change=True)

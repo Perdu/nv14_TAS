@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from collections.abc import Callable, Mapping, Sequence
+from functools import lru_cache
 import itertools
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor, TimeoutError as FutureTimeout
@@ -896,6 +897,7 @@ def optimise_user_splices(
             return str(physical.finish_tick)
         return "not reached" if physical.finish_tick is None else "not verified"
 
+    @lru_cache(maxsize=32)
     def canonical_stage_input(
         frames: tuple[InputFrame, ...], index: int,
     ) -> tuple[InputFrame, ...]:
@@ -915,6 +917,7 @@ def optimise_user_splices(
                                  identical_replay_physics)
         canonical = clean_ineffective_air_jumps(
             level, frames, editable_ranges=((0, scored.frame),),
+            terminal_goal_frame=scored.frame,
         )
         if canonical != frames and all(
             world is level or identical_replay_physics(world, frames, canonical)
@@ -3521,7 +3524,16 @@ def optimise_user_splices(
                             stage.goal, evaluation, previous_final, "previous best run")
                             if progress else "")
                         current = normalized
-                        best_output = completed_frames
+                        # The stage checkpoint/frontier goes through the
+                        # Shift cleaner, but this separate final/provisional
+                        # replay is written directly by the standalone writer.
+                        # Canonicalise the accepted body as well, never inside
+                        # the proposal evaluation loop or beyond this goal.
+                        best_output = canonical_stage_input(completed_frames, index)
+                        if completed_frames == normalized:
+                            current = best_output
+                            if current != normalized:
+                                seed_ancestry.setdefault(current, dict(parent_lineage))
                         best_rank = candidate_rank
                         improvements += 1
                         improved = True

@@ -1184,9 +1184,28 @@ class EndpointEvaluator:
             replace(best, terminal_frame=terminal.frame, terminal_dead=terminal.dead), frames)
 
 
+def _same_terminal_state_except_shift_key(a: bytes, b: bytes) -> bool:
+    """Compare the exact NV14KEY5 native serialization except its Shift latch.
+
+    See nv14_state_write_key in native/nv14_core.c: header, frame, eight
+    doubles, four u32s, in_air, near_wall, previous_jump_held. Only an
+    explicitly completed state may ignore the last of those three flags.
+    Unknown key versions fail closed.
+    """
+    shift_offset = 8 + 8 + 8 * 8 + 4 * 4 + 2
+    complete_offset = shift_offset + 3  # celeb_was_in_air, dead, level_complete
+    return (len(a) == len(b) > complete_offset
+            and a.startswith(b"NV14KEY5") and b.startswith(b"NV14KEY5")
+            and a[complete_offset] == b[complete_offset] == 1
+            and a[shift_offset] in (0, 1) and b[shift_offset] in (0, 1)
+            and a[:shift_offset] == b[:shift_offset]
+            and a[shift_offset + 1:] == b[shift_offset + 1:])
+
+
 def verify_endpoint(level: object, frames: Sequence[InputFrame], goal: EndpointGoal,
                     expected: EndpointEvaluation | None = None,
-                    python_resimulate: bool = False) -> EndpointEvaluation:
+                    python_resimulate: bool = False, *,
+                    allow_terminal_shift_history_change: bool = False) -> EndpointEvaluation:
     """Independently replay from input zero, optionally comparing Python physics.
 
     No continuation beyond an accepted arrival or fixed endpoint is required.
@@ -1198,6 +1217,14 @@ def verify_endpoint(level: object, frames: Sequence[InputFrame], goal: EndpointG
     if expected is not None:
         comparable = ("feasible", "score", "secondary_score", "secondary_value", "frame", "missing_interactions", "violated_interactions", "dead", "state_key", "interaction_events", "completed_exit_index", "jump_event", "missing_jump", "jump_events", "missing_jump_indices", "drone_detection_frames", "missing_drone_indices", "floorguard_detection_frames", "missing_floorguard_indices", "forbidden_drone_detection_frames", "violated_drone_indices", "pending_no_drone_detection", "missing_survival", "missing_region", "region_visit_frame")
         mismatch = [name for name in comparable if getattr(result, name) != getattr(expected, name)]
+        if (allow_terminal_shift_history_change and mismatch == ["state_key"]
+                and result.feasible and expected.feasible
+                and result.completed_exit_index >= 0
+                and result.completed_exit_index == expected.completed_exit_index
+                and _same_terminal_state_except_shift_key(result.state_key, expected.state_key)):
+            # An independently verified terminal Shift cleanup need not
+            # preserve the button latch of a game that cannot advance.
+            mismatch = []
         if mismatch:
             raise ValueError("endpoint verification mismatch: " + ", ".join(mismatch))
     if python_resimulate:

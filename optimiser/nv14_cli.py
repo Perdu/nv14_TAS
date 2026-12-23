@@ -1564,11 +1564,15 @@ def _clean_verified_endpoint_output(
     # user's input after an early arrival and all immutable range boundaries.
     ranges = tuple((start, min(end, evaluation.frame))
                    for start, end in editable_ranges if start <= evaluation.frame)
-    cleaned = clean_ineffective_air_jumps(level, original, editable_ranges=ranges)
+    cleaned = clean_ineffective_air_jumps(
+        level, original, editable_ranges=ranges, terminal_goal_frame=evaluation.frame)
     if cleaned != original:
         try:
-            checked = verify_endpoint(level, cleaned, goal, expected=evaluation,
-                                      python_resimulate=python_resimulate)
+            checked = verify_endpoint(
+                level, cleaned, goal, expected=evaluation,
+                python_resimulate=python_resimulate,
+                allow_terminal_shift_history_change=True,
+            )
         except ValueError:
             pass  # The exact goal state may itself require the held-key bit.
         else:
@@ -6099,9 +6103,10 @@ def main() -> None:
                 if checked.finish_tick == len(frames):
                     return encode_complex_replay(clean_ineffective_air_jumps(
                         level, frames, completed_run=True))
-                last_editable = checked.finish_tick - 1
+                last_editable = checked.finish_tick
             return encode_complex_replay(clean_ineffective_air_jumps(
-                level, frames, editable_ranges=((0, last_editable),)))
+                level, frames, editable_ranges=((0, last_editable),),
+                terminal_goal_frame=last_editable))
 
         def encode_named_final_replay(frames):
             # Named stage/frontier outputs still use the protected prefix
@@ -6274,7 +6279,8 @@ def main() -> None:
                         scored = evaluator.evaluate(
                             _materialise_splice_tail(item, goal.target_frame))
                         canonical = (clean_ineffective_air_jumps(
-                            level, item, editable_ranges=((0, scored.frame),))
+                            level, item, editable_ranges=((0, scored.frame),),
+                            terminal_goal_frame=scored.frame)
                             if scored.feasible else tuple(item))
                         if (canonical != tuple(item) and stage_level is not level and
                                 not identical_replay_physics(stage_level, item, canonical)):
@@ -6389,7 +6395,8 @@ def main() -> None:
                     # restored suffix is deliberate user input, even when an
                     # equivalent physics trace makes its Shift holds look idle.
                     canonical = clean_ineffective_air_jumps(
-                        level, restored, editable_ranges=((0, scored.frame),))
+                        level, restored, editable_ranges=((0, scored.frame),),
+                        terminal_goal_frame=scored.frame)
                     if canonical != restored:
                         if (stage_level is not level and not identical_replay_physics(
                                 stage_level, restored, canonical)):

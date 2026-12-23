@@ -448,6 +448,7 @@ def clean_ineffective_air_jumps(
     level: Level, frames: Sequence[InputFrame], *,
     editable_ranges: Sequence[tuple[int, int]] | None = None,
     completed_run: bool = False,
+    terminal_goal_frame: int | None = None,
 ) -> tuple[InputFrame, ...]:
     """Remove verified no-op Shift holds without altering continuation state.
 
@@ -463,9 +464,16 @@ def clean_ineffective_air_jumps(
     completed_run=True, but only after proving completion on the implicit
     neutral sentinel. An incomplete or untrimmed replay is returned unchanged
     in that mode. The full trace and completion tie-break must still match.
+
+    A goal-scoped export can instead supply terminal_goal_frame. If the
+    replay really completes at or before that goal, it may shorten a Shift
+    hold even when it crosses the goal into the protected post-goal tail.
+    Only editable inputs through that goal are changed. Live checkpoints
+    and pulses crossing an immutable *start* keep their existing guards.
     """
     return _clean_shift_with_evaluation(
         level, frames, editable_ranges=editable_ranges, completed_run=completed_run,
+        terminal_goal_frame=terminal_goal_frame,
     )[0]
 
 
@@ -473,6 +481,7 @@ def _clean_shift_with_evaluation(
     level: Level, frames: Sequence[InputFrame], *,
     editable_ranges: Sequence[tuple[int, int]] | None = None,
     completed_run: bool = False,
+    terminal_goal_frame: int | None = None,
     baseline: AutoEvaluation | None = None,
 ) -> tuple[tuple[InputFrame, ...], AutoEvaluation | None]:
     """Internal cleanup; reuse a trusted dense evaluation of these exact inputs.
@@ -485,7 +494,16 @@ def _clean_shift_with_evaluation(
     current = tuple(editable_frames(frames))
     if not any(frame.jump for frame in current):
         return current, baseline
+    if terminal_goal_frame is not None:
+        # Keep the caller's independent immutable ranges, and never permit
+        # cleanup after this goal even if no ranges were supplied.
+        editable_ranges = (tuple((left, min(right, terminal_goal_frame))
+                                 for left, right in editable_ranges
+                                 if left <= terminal_goal_frame)
+                           if editable_ranges is not None else
+                           ((0, terminal_goal_frame),))
     pulses: list[tuple[int, int]] = []
+    goal_crossing_pulses: list[tuple[int, int]] = []
     start = None
     for index, frame in enumerate((*current, InputFrame())):
         if frame.jump and start is None:
@@ -497,8 +515,14 @@ def _clean_shift_with_evaluation(
                 for left, right in editable_ranges
             ):
                 pulses.append((start, end))
+            elif terminal_goal_frame is not None and editable_ranges is not None:
+                # The only permitted clipping is at the actual goal cutoff,
+                # not at an independently configured immutable range boundary.
+                if any(left <= start <= right == terminal_goal_frame < end - 1
+                       for left, right in editable_ranges):
+                    goal_crossing_pulses.append((start, terminal_goal_frame + 1))
             start = None
-    if not pulses:
+    if not pulses and not goal_crossing_pulses:
         return current, baseline
 
     if baseline is None:
@@ -507,6 +531,15 @@ def _clean_shift_with_evaluation(
         return current, baseline
     if completed_run and (not baseline.valid or baseline.finish_tick != len(current)):
         return current, baseline
+    terminal_goal = (terminal_goal_frame is not None and baseline.valid and
+                     baseline.finish_tick is not None and
+                     baseline.finish_tick <= terminal_goal_frame)
+    if terminal_goal:
+        pulses.extend(goal_crossing_pulses)
+        pulses.sort()
+    if not pulses:
+        return current, baseline
+    terminal = completed_run or terminal_goal
 
     current_eval = baseline
 
@@ -514,14 +547,14 @@ def _clean_shift_with_evaluation(
         checked = evaluate_replay_with_sentinel(level, candidate)
         if _same_physics_trace(
             baseline, checked, body_length=len(current),
-            preserve_boundary=not completed_run,
+            preserve_boundary=not terminal,
         ):
             return checked
         return None
 
     # Most failed re-presses can be removed together. Prove the combined
     # edit first, falling back to individual pulses if they interact.
-    if completed_run:
+    if terminal:
         missed = [(start, end) for start, end in pulses
                   if not any(start <= tick < end for tick in baseline.successful_jumps)]
         if len(missed) > 1:
@@ -556,7 +589,7 @@ def _clean_shift_with_evaluation(
                 continue
         if end - start == 1:
             continue
-        if completed_run:
+        if terminal:
             # In a live completed body, a tick that ends in JUMPING cannot
             # retain that state with Shift released: Think either launches
             # from a trigger or needs the hold to remain in JUMPING. No
