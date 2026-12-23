@@ -301,7 +301,7 @@ def _local_saved_goal_paths(args, config_path: Path | None,
 _SUMMARY_FIELDS = re.compile(
     r"; (?=(?:propagation: |splice: |full run: |best run has no feasible checkpoint"
     r"|individual splice gain:|cumulative gain through this splice:"
-    r"|vs input run:|vs best run:|vs registered run:))"
+    r"|vs input run:|vs best run:|vs registered run:|distance to door \(last input\):))"
 )
 _SUMMARY_ROW = re.compile(
     r"^(\[auto:user-splice:summary:(?:pending|propagated|dead-end|empty)\]) "
@@ -4574,6 +4574,7 @@ def _load_user_splice_checkpoints(
     output_path: Path,
     replay_output_path: Path | None,
     *, level_identifier: str | None = None,
+    reporting_bodies: dict[str, dict[tuple[InputFrame, ...], tuple[InputFrame, ...]]] | None = None,
 ) -> dict[str, tuple[tuple[InputFrame, ...], ...]]:
     """Read all existing stage files, allowing older and newer output names.
 
@@ -4607,6 +4608,10 @@ def _load_user_splice_checkpoints(
             canonical = tuple(editable_frames(frames))
             if canonical not in candidates:
                 candidates.append(canonical)
+                if reporting_bodies is not None:
+                    # Retain exact packed trigger bits for display, without
+                    # changing the normalised inputs used for search/scoring.
+                    reporting_bodies.setdefault(name, {})[canonical] = tuple(frames)
         if candidates:
             checkpoints[name] = tuple(candidates)
     return checkpoints
@@ -5779,6 +5784,7 @@ def main() -> None:
         )
 
     replay = decode_complex_replay(combined.replay_string)
+    recorded_summary_frames = tuple(replay.frames) if summary_only else None
     if source.promote_ltm_neutral_tail:
         assert source.ltm_movie is not None
         try:
@@ -6028,8 +6034,10 @@ def main() -> None:
                 # Restore best stage checkpoints and their small diverse frontier
                 # sidecars before searching. Every stored replay is reverified
                 # under the current stage goals in optimise_user_splices.
+                reporting_stage_bodies = {} if summary_only else None
                 saved_stage_candidates = _load_user_splice_checkpoints(
-                    stage_outputs, output_path, replay_output_path, level_identifier=run_level_label)
+                    stage_outputs, output_path, replay_output_path, level_identifier=run_level_label,
+                    reporting_bodies=reporting_stage_bodies)
                 saved_stage_frontiers = ({} if args.auto_ls_splice else
                                          _load_user_splice_frontiers(
                                              level, all_stages, stage_outputs, level_identifier=run_level_label))
@@ -6334,6 +6342,7 @@ def main() -> None:
                           else 0 if args.seed is None else int(args.seed)),
                 )
                 summary_frames = replay.frames
+                recorded_full_run_frames = recorded_summary_frames
                 saved_final_frames = None
                 if output_path.is_file():
                     # A named-splice summary compares saved intermediate bests
@@ -6350,10 +6359,12 @@ def main() -> None:
                         if saved_final.combined.level_string != combined.level_string:
                             raise ValueError(f"saved final replay {output_path} belongs to "
                                              "a different level; choose a different output path")
-                        saved_final_frames = tuple(editable_frames(
-                            decode_complex_replay(saved_final.combined.replay_string).frames))
+                        recorded_final_frames = decode_complex_replay(
+                            saved_final.combined.replay_string).frames
+                        saved_final_frames = tuple(editable_frames(recorded_final_frames))
                         if args.auto_ls_splice:
                             summary_frames = saved_final_frames
+                            recorded_full_run_frames = recorded_final_frames
                 reference_frames = None
                 if args.auto_splice_reference is not None and not args.auto_ls_splice:
                     ref_path = args.auto_splice_reference
@@ -7140,9 +7151,12 @@ def main() -> None:
                     stage_provenance_callback=record_stage_provenance,
                     stage_seed_callback=record_stage_seed,
                     saved_stage_candidates=saved_stage_candidates,
+                    reporting_stage_bodies=reporting_stage_bodies,
                     saved_stage_frontiers=saved_stage_frontiers,
                     saved_final_frames=(None if args.auto_ls_splice else saved_final_frames),
                     reporting_input_frames=replay.frames,
+                    reporting_distance_input_frames=recorded_summary_frames,
+                    reporting_distance_full_run_frames=recorded_full_run_frames,
                     frontier_callback=save_frontier,
                     resume_state=resume_state,
                     save_resume_state=(None if args.auto_ls_splice or merge_only else persist_resume_state),
@@ -7221,8 +7235,10 @@ def main() -> None:
                               "[auto:user-splice:summary:route] alternate: " +
                               " -> ".join(stage.name for stage in alt_report_stages),
                               flush=True)
+                    alt_reporting_bodies = {} if summary_only else None
                     alt_candidates = _load_user_splice_checkpoints(
-                        stage_outputs, output_path, replay_output_path, level_identifier=run_level_label)
+                        stage_outputs, output_path, replay_output_path, level_identifier=run_level_label,
+                        reporting_bodies=alt_reporting_bodies)
                     alt_frontiers = ({} if args.auto_ls_splice else
                                      _load_user_splice_frontiers(
                                          level, alternate_branch, stage_outputs, level_identifier=run_level_label))
@@ -7270,9 +7286,12 @@ def main() -> None:
                             stage_provenance_callback=record_stage_provenance,
                             stage_seed_callback=record_stage_seed,
                             saved_stage_candidates=alt_candidates,
+                            reporting_stage_bodies=alt_reporting_bodies,
                             saved_stage_frontiers=alt_frontiers,
                             saved_final_frames=(None if args.auto_ls_splice else alt_best),
                             reporting_input_frames=replay.frames,
+                            reporting_distance_input_frames=recorded_summary_frames,
+                            reporting_distance_full_run_frames=recorded_full_run_frames,
                             frontier_callback=save_frontier,
                             backend_checkpoint_path=alt_backend_path,
                             progress=lambda message: _print_user_splice_progress(

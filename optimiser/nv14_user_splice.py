@@ -20,7 +20,7 @@ import time
 
 from nv14_auto import evaluate_replay_with_sentinel
 from nv14_endpoint import EndpointGoal, EndpointEvaluator, EndpointEvaluation
-from nv14_engine import InputFrame, Level, parse_level_string
+from nv14_engine import InputFrame, Level, StaticColliderKind, parse_level_string
 from nv14_random_splice import (RandomSpliceConfig, _control_preserved,
                                 _local_search, _completed_rank)
 from nv14_auto import verify_trimmed_replay
@@ -506,6 +506,21 @@ def _stage_improvement_text(goal: EndpointGoal,
     return result
 
 
+def _replay_distance_to_door(level: Level, frames: Sequence[InputFrame]) -> float | None:
+    """Signed nearest exit-circle gap after the actual last input (no sentinel)."""
+    doors = [entry for entry in level.static_world.by_ref.values()
+             if entry.kind == StaticColliderKind.EXIT_DOOR]
+    if not frames or not doors:
+        return None
+    state = level.initial_state()
+    for frame in frames:
+        state.step(frame, level.tiles)
+    player = state.player
+    gaps = [math.hypot(player.pos.x - door.x, player.pos.y - door.y)
+            - player.r - door.r for door in doors]
+    return min(gaps) if all(math.isfinite(gap) for gap in gaps) else None
+
+
 def _stage_summary_text(goal: EndpointGoal, evaluation: EndpointEvaluation) -> str:
     """Show coordinate objectives once in summaries, without duplicate positions.
 
@@ -623,6 +638,10 @@ def optimise_user_splices(
     saved_stage_frontiers: Mapping[str, Sequence[Sequence[InputFrame]]] | None = None,
     saved_final_frames: Sequence[InputFrame] | None = None,
     reporting_input_frames: Sequence[InputFrame] | None = None,
+    reporting_stage_bodies: Mapping[str, Mapping[tuple[InputFrame, ...],
+                                                 tuple[InputFrame, ...]]] | None = None,
+    reporting_distance_input_frames: Sequence[InputFrame] | None = None,
+    reporting_distance_full_run_frames: Sequence[InputFrame] | None = None,
     registered_comparison_frames: Sequence[InputFrame] | None = None,
     frontier_callback: Callable[[str, tuple[tuple[InputFrame, ...], ...]], None] | None = None,
     summary_only: bool = False,
@@ -983,6 +1002,9 @@ def optimise_user_splices(
     restored_stage_frames: list[tuple[InputFrame, ...] | None] = [None] * len(stages)
     stage_checkpoints: list[tuple[InputFrame, ...] | None] = [None] * len(stages)
     stage_checkpoint_evals: list[EndpointEvaluation | None] = [None] * len(stages)
+    # The scoring workspace can contain synthetic neutral inputs. Retain the
+    # original recorded body separately for the read-only distance report.
+    stage_report_bodies: dict[int, tuple[InputFrame, ...]] = {}
     stage_checkpoint_origin = ["saved" for _ in stages]
     # Explicit, persistent seed provenance. Each ancestor is tied to the
     # *version* of the source checkpoint that was searched, not simply its
@@ -1059,6 +1081,10 @@ def optimise_user_splices(
                     score.objective_key < stage_checkpoint_evals[i].objective_key):
                 stage_checkpoints[i] = replay
                 stage_checkpoint_evals[i] = score
+                if summary_only:
+                    body = tuple(archived)
+                    stage_report_bodies[i] = (reporting_stage_bodies or {}).get(
+                        stage.name, {}).get(body, body)
                 if archived is (saved_stage_candidates or {}).get(stage.name, (None,))[0]:
                     record = (saved_stage_provenance or {}).get(stage.name, {})
                     parents = record.get("ancestors", {}) if isinstance(record, Mapping) else {}
@@ -1609,6 +1635,46 @@ def optimise_user_splices(
             return
         progress(f"[auto:user-splice:summary] {label}: checkpoint propagation "
                  f"({sum(r is not None for r in stage_checkpoints)}/{len(stages)} saved)")
+        # This is a display-only metric, matching the demo archive's
+        # enemy-enabled, recorded-input simulation. Do not rank with it or
+        # add replay simulations to the active search/reporting loop.
+        distance_suffix = {}
+        if summary_only:
+            distance_level = worlds.get(True)
+            if distance_level is None and level.source_level_string is not None:
+                try:
+                    distance_level = parse_level_string(level.source_level_string,
+                                                        simulate_enemies=True)
+                except (ValueError, RuntimeError):
+                    # A display-only metric must not prevent listing otherwise
+                    # valid checkpoints in an enemy-disabled physics world.
+                    distance_level = None
+            distances: dict[tuple[InputFrame, ...], str] = {}
+
+            def distance_text(frames: Sequence[InputFrame]) -> str:
+                body = tuple(frames)
+                if body not in distances:
+                    try:
+                        gap = (_replay_distance_to_door(distance_level, body)
+                               if distance_level is not None else None)
+                    except (ValueError, RuntimeError, ArithmeticError):
+                        gap = None
+                    distances[body] = "unavailable" if gap is None else f"{gap} px"
+                return distances[body]
+
+            input_body = (reporting_distance_input_frames
+                          if reporting_distance_input_frames is not None else
+                          reporting_input_frames if reporting_input_frames is not None
+                          else source_frames)
+            full_body = (reporting_distance_full_run_frames
+                         if reporting_distance_full_run_frames is not None else source_frames)
+            full_run = (f"input run: {distance_text(input_body)}; "
+                        f"full run: {distance_text(full_body)}")
+            if registered_comparison_frames is not None:
+                full_run += f"; registered run: {distance_text(registered_comparison_frames)}"
+            progress(f"[auto:user-splice:summary] distance to door (last input, enemies on): {full_run}")
+            distance_suffix = {i: "; distance to door (last input): " + distance_text(body)
+                               for i, body in stage_report_bodies.items()}
         for i, stage in enumerate(stages):
             archived = stage_checkpoints[i]
             candidate = stage_checkpoint_evals[i]
@@ -1638,7 +1704,8 @@ def optimise_user_splices(
                 progress(f"[auto:user-splice:{summary_tag}] {stage.name!r}: "
                          f"{status}{inheritance}; "
                          f"splice: {detail}; {against}"
-                         f"{reported_savings(i, candidate, archived)}")
+                         f"{reported_savings(i, candidate, archived)}"
+                         f"{distance_suffix.get(i, '')}")
             else:
                 # Compare through the reached goal, not the configurable edit
                 # boundary: later splice searches legitimately change inputs
@@ -1649,7 +1716,8 @@ def optimise_user_splices(
                          f"{state} ({stage_checkpoint_origin[i]}){inheritance}; "
                          f"splice: {detail}; full run: "
                          f"{_stage_summary_text(stage.goal, best_stage)}"
-                         f"{reported_savings(i, candidate, archived)}")
+                         f"{reported_savings(i, candidate, archived)}"
+                         f"{distance_suffix.get(i, '')}")
 
     report_checkpoint_summary("saved checkpoints" if summary_only else
                               "before merges" if merge_only else "startup")
