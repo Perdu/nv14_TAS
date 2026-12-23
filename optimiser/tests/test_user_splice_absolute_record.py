@@ -1,4 +1,4 @@
-"""Absolute stage and completion records survive noise and replay reloads."""
+"""Strict absolute stage and completion records survive replay reloads."""
 from dataclasses import replace
 
 import pytest
@@ -15,16 +15,30 @@ from tests.test_random_splice import _baseline
 
 
 @pytest.mark.parametrize('delta', [6.53699e-13, 2.90967e-11, 5e-10])
-def test_noise_is_not_a_record(delta):
+def test_every_strict_gain_is_a_record(delta):
     previous = (218, 7.18394506)
     candidate = (218, previous[1] - delta)
-    assert not record_improves(candidate, previous)
-    assert not record_improves((candidate,), (previous,))
+    assert record_improves(candidate, previous)
+    assert record_improves((candidate,), (previous,))
     assert not record_improves(previous, candidate)
-    assert not cli._AutoSavedBestColor(previous).new_absolute_best(candidate)
+    assert not record_improves(candidate, candidate)
+    color = cli._AutoSavedBestColor(previous)
+    assert color.new_absolute_best(candidate)
+    assert not color.new_absolute_best(candidate)
+    assert not color.new_absolute_best(previous)
     assert record_improves((218, previous[1] - 1e-6), previous)
     assert record_improves((217, 1000), previous)
     assert not record_improves((219, 0), previous)
+
+
+def test_primary_improvement_is_not_overruled_by_a_secondary_loss():
+    import math
+    previous = (7.18394506, 0.0)
+    candidate = (math.nextafter(previous[0], -math.inf), 100.0)
+    assert record_improves(candidate, previous)
+    assert record_improves((candidate,), (previous,))
+    assert not record_improves(previous, candidate)
+    assert record_improves(candidate, None)
 
 
 def _delayed(direct, ticks):
@@ -90,24 +104,26 @@ def test_real_ltm_neutral_coasting_record_is_recovered(tmp_path):
     assert cli._recover_saved_completion(level, movie.replay_frames, movie, None) == fast
 
 
-def test_hybrid_does_not_save_numerical_only_gains(monkeypatch):
+@pytest.mark.parametrize('direction', [1, 0, -1])
+def test_hybrid_uses_strict_stage_and_completion_scores(monkeypatch, direction):
     from tests.test_completed_shift_cleanup import _completed_hold
     level, dirty, clean = _completed_hold()
     goal = EndpointGoal(len(dirty) - 1, 'max-x')
     stage = us.UserSpliceStage('end', goal, 0, goal.target_frame)
     original_stage = us._SpliceScoringEndpoint.evaluate
     original_verify = us.verify_trimmed_replay
-    # Both replays are independently verified; inject observed-size numerical
-    # differences at the record comparison, not in the native physics engine.
+    # Both replays are independently verified. Inject tiny exact score
+    # differences at the comparisons, not in the native physics engine.
     def stage_score(self, frames):
         scored = original_stage(self, frames)
-        if tuple(editable_frames(frames)) == clean:
-            return replace(scored, score=scored.score + 6.53699e-13)
+        if tuple(editable_frames(frames))[:len(clean)] == clean:
+            delta = direction * 6.53699e-13
+            return replace(scored, score=scored.score + delta, x=scored.x + delta)
         return scored
     def verify(world, frames, **kwargs):
         scored = original_verify(world, frames, **kwargs)
         if tuple(editable_frames(frames)) == clean:
-            return replace(scored, pre_finish_exit_distance=scored.pre_finish_exit_distance - 2.90967e-11)
+            return replace(scored, pre_finish_exit_distance=scored.pre_finish_exit_distance - direction * 2.90967e-11)
         return scored
     monkeypatch.setattr(us._SpliceScoringEndpoint, 'evaluate', stage_score)
     monkeypatch.setattr(us, 'verify_trimmed_replay', verify)
@@ -120,9 +136,16 @@ def test_hybrid_does_not_save_numerical_only_gains(monkeypatch):
         stage_best_callback=lambda *args: stage_saves.append(args),
         session_best_callback=lambda *args: session_saves.append(args),
         best_callback=final_saves.append, progress=logs.append)
-    assert result.improvements == 0
-    assert not stage_saves and not session_saves and not final_saves
-    assert not any('new absolute best' in line or 'improved verified final replay' in line for line in logs)
+    if direction > 0:
+        assert result.improvements == 1
+        assert result.frames == clean
+        assert stage_saves and session_saves and final_saves == [clean]
+        assert any('new absolute best' in line for line in logs)
+        assert any('improved verified final replay' in line for line in logs)
+    else:
+        assert result.improvements == 0
+        assert not stage_saves and not session_saves and not final_saves
+        assert not any('new absolute best' in line or 'improved verified final replay' in line for line in logs)
 
 
 def test_end_checkpoint_recovers_historical_218_frame_completion(monkeypatch):

@@ -51,6 +51,19 @@ def test_distance_and_earliest_objectives_do_not_mislabel_pixels():
         'unavailable (no feasible checkpoint)')
 
 
+def test_tiny_pixel_savings_are_reported_without_rounding_to_zero():
+    from types import SimpleNamespace
+    level, source, _ = _baseline()
+    original = EndpointEvaluator(level, EndpointGoal(10, 'min-x')).evaluate(source)
+    goal = SimpleNamespace(objective='earliest-arrival', secondary_objective='min-exit-distance')
+    previous = replace(original, secondary_value=7.18394506)
+    for delta in (6.53699e-13, 2.90967e-11, -2.90967e-11, 0.0):
+        candidate = replace(previous, secondary_value=previous.secondary_value - delta)
+        actual = previous.secondary_value - candidate.secondary_value
+        assert us._stage_savings_text(goal, candidate, previous, 'best run') == (
+            f'vs best run: +0 frames saved, {actual:+.6g} px saved (min-exit-distance)')
+
+
 def test_saved_stage_best_reports_deltas_against_input_and_best(monkeypatch):
     level, source, _ = _baseline()
     improved = (InputFrame(left=True),) + source[1:]

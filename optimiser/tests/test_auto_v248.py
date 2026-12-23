@@ -971,7 +971,8 @@ def test_v305_parallel_stagnation_limit_stops_after_committed_rounds(
 
 @pytest.mark.parametrize("workers", [1, 2])
 @pytest.mark.parametrize("any_gain, distance, expected_rounds", [
-    (False, 9.9, 6), (True, 9.9, 9), (True, 10.0 - 2.90967e-11, 6),
+    (False, 9.9, 6), (True, 9.9, 9),
+    (False, 10.0 - 2.90967e-11, 6), (True, 10.0 - 2.90967e-11, 9),
 ])
 def test_global_auto_small_saved_gain_restarts_five_round_patience(
     monkeypatch, workers, any_gain, distance, expected_rounds,

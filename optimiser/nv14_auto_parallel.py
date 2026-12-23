@@ -3058,8 +3058,7 @@ def optimise_autonomous_campaign(
     indefinitely until Ctrl+C. A positive ``stagnation_runs`` stops normally
     after that many consecutive committed rounds without a significant gain
     under the objective/half-pixel rule. ``stagnation_on_any_gain=True``
-    instead resets on every improvement beyond floating-point noise in the
-    persisted outcome key,
+    instead resets on every strict improvement in the persisted outcome key,
     including sub-half-pixel same-objective gains.
     Each completed round retains a half-worker minimum, plus one survivor for
     each competitive distinct splice niche up to one survivor per worker.

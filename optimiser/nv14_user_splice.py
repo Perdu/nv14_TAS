@@ -18,7 +18,7 @@ import math
 import random
 import time
 
-from nv14_score import RECORD_SCORE_EPSILON, record_improves
+from nv14_score import record_improves
 from nv14_auto import AutoEvaluation, evaluate_replay_with_sentinel
 from nv14_endpoint import EndpointGoal, EndpointEvaluator, EndpointEvaluation
 from nv14_engine import InputFrame, Level, StaticColliderKind, parse_level_string
@@ -589,8 +589,6 @@ def _stage_savings_text(goal: EndpointGoal,
                         else after - before)
     result = f"vs {label}: {frames_saved:+d} frames saved"
     if pixel_saving is not None and math.isfinite(pixel_saving):
-        if abs(pixel_saving) <= RECORD_SCORE_EPSILON:
-            pixel_saving = 0.0
         return result + f", {pixel_saving:+.6g} px saved ({pixel_label})"
     if all(math.isfinite(v) for v in (reference.x, reference.y, candidate.x, candidate.y)):
         return (result + f", position dx {candidate.x-reference.x:+.6g} px, "

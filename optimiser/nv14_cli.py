@@ -5560,7 +5560,7 @@ def _run_inter_round_multisplicer_auto(
                   f"{len(best)}-frame completion; "
                   f"simulate-enemies={str(getattr(level, 'simulate_enemies', False)).lower()}; "
                   f"{args.auto_splice_global_auto_stagnation_rounds} stagnant rounds; "
-                  f"reset on any non-noise global-best gain; "
+                  f"reset on any global-best gain; "
                   f"no fixed round cap; workers {args.workers or 'auto'}"), flush=True)
     published = 0
     winner = best
