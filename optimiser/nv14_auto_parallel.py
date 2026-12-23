@@ -30,6 +30,7 @@ from queue import Empty
 from typing import Any
 
 import nv14_auto as _auto_policy
+from nv14_score import record_improves
 from nv14_auto import (
     _ACTIVE_NATIVE_SESSION,
     AutoBeamSeed,
@@ -3057,7 +3058,8 @@ def optimise_autonomous_campaign(
     indefinitely until Ctrl+C. A positive ``stagnation_runs`` stops normally
     after that many consecutive committed rounds without a significant gain
     under the objective/half-pixel rule. ``stagnation_on_any_gain=True``
-    instead resets on every strict improvement in the persisted outcome key,
+    instead resets on every improvement beyond floating-point noise in the
+    persisted outcome key,
     including sub-half-pixel same-objective gains.
     Each completed round retains a half-worker minimum, plus one survivor for
     each competitive distinct splice niche up to one survivor per worker.
@@ -3308,14 +3310,15 @@ def optimise_autonomous_campaign(
         nonlocal consecutive_stagnant_rounds, last_improvement_round
         nonlocal stagnation_outcome_key
         previous_key = stagnation_outcome_key
-        improved = (outcome_key < previous_key if stagnation_on_any_gain
+        improved = (record_improves(outcome_key, previous_key) if stagnation_on_any_gain
                     else _significant_stagnation_improvement(previous_key, outcome_key))
         if improved:
             consecutive_stagnant_rounds = 0
             last_improvement_round = completed_runs
         else:
             consecutive_stagnant_rounds += 1
-        stagnation_outcome_key = outcome_key
+        if improved or not stagnation_on_any_gain:
+            stagnation_outcome_key = outcome_key
         if status is not None and stagnation_runs > 0:
             reason = ("global best improved; counter reset" if improved else
                       "no counter-resetting global-best gain")

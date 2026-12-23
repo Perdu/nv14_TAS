@@ -970,9 +970,11 @@ def test_v305_parallel_stagnation_limit_stops_after_committed_rounds(
 
 
 @pytest.mark.parametrize("workers", [1, 2])
-@pytest.mark.parametrize("any_gain, expected_rounds", [(False, 6), (True, 9)])
+@pytest.mark.parametrize("any_gain, distance, expected_rounds", [
+    (False, 9.9, 6), (True, 9.9, 9), (True, 10.0 - 2.90967e-11, 6),
+])
 def test_global_auto_small_saved_gain_restarts_five_round_patience(
-    monkeypatch, workers, any_gain, expected_rounds,
+    monkeypatch, workers, any_gain, distance, expected_rounds,
 ):
     """A 0.1px gain in round 4 must buy five more rounds for Global Auto."""
     generation = 0
@@ -992,7 +994,7 @@ def test_global_auto_small_saved_gain_restarts_five_round_patience(
         if workers == 1:
             generation += 1
         result = _result(
-            409, 9.9 if generation >= 4 else 10.0,
+            409, distance if generation >= 4 else 10.0,
             marker=InputFrame(right=generation >= 4),
             baseline_tick=len(frames), seed=config.seed, iterations=config.iterations,
         )
@@ -1021,13 +1023,13 @@ def test_global_auto_small_saved_gain_restarts_five_round_patience(
     assert not campaign.interrupted
     assert campaign.completed_runs == expected_rounds
     assert campaign.result.finish_tick == 409
-    assert campaign.result.best.evaluation.pre_finish_exit_distance == 9.9
-    assert any(candidate.evaluation.pre_finish_exit_distance == 9.9
+    assert campaign.result.best.evaluation.pre_finish_exit_distance == distance
+    assert any(candidate.evaluation.pre_finish_exit_distance == distance
                for candidate in published)
     round_four = next(line for line in messages
                       if line.startswith("[auto:stagnation] round 4:"))
-    assert ("stagnant 0/5" if any_gain else "stagnant 3/5") in round_four
-    assert "(0, 409, 10.0) -> (0, 409, 9.9)" in round_four
+    assert ("stagnant 0/5" if expected_rounds == 9 else "stagnant 3/5") in round_four
+    assert f"(0, 409, 10.0) -> (0, 409, {distance})" in round_four
     assert messages[-1].startswith("[auto:stagnation] stopping after 5")
 
 

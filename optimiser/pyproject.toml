@@ -17,6 +17,7 @@ py-modules = [
     "nv14_native",
     "nv14_search",
     "nv14_objectives",
+    "nv14_score",
     "nv14_jump",
     "nv14_local",
     "nv14_endpoint",

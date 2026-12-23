@@ -32,6 +32,7 @@ from nv14_auto import (
     pre_finish_exit_edge_distance,
     verify_trimmed_replay,
 )
+from nv14_score import record_improves
 from nv14_auto_parallel import optimise_autonomous_campaign
 from nv14_auto_endpoint import (
     AutoEndpointConfig, endpoint_exit_edge_distance, optimise_auto_endpoint_campaign,
@@ -169,7 +170,7 @@ class _AutoSavedBestColor:
         self.comparable = comparable
 
     def new_absolute_best(self, key: tuple) -> bool:
-        if not self.comparable or (self.best_key is not None and key >= self.best_key):
+        if not self.comparable or not record_improves(key, self.best_key):
             return False
         self.best_key = key
         return True
@@ -420,7 +421,7 @@ def _format_user_splice_report(message: str, *, level_identifier: str | None) ->
         lines = [f"{tag}] {event};"]
         for item in re.split(
                 r"; (?=(?:verified completed frames|first eligible verified completion"
-                r"|stage-goal comparison|final-goal comparison|vs input run:|vs registered run:"
+                r"|verified pre-finish exit distance|stage-goal comparison|final-goal comparison|vs input run:|vs registered run:"
                 r"|vs previous best run:|new absolute stage best|absolute stage best unchanged))", details):
             lines.append(f"  {item};")
         if lines[-1].endswith(';'):
@@ -1379,6 +1380,53 @@ def _probe_auto_ltm_completion_tail(
     except ValueError:
         return probe_frames
     return canonical
+
+
+def _recover_saved_completion(level: Level, frames, movie: LtmMovie | None,
+                              companion: Path | None) -> tuple[InputFrame, ...] | None:
+    """Recover a durable completion, not the LTM's inferred last held key.
+
+    The companion is an independent output of the same campaign. Check its
+    level (if embedded) and re-simulate it instead of trusting a stored score.
+    Prefer the best verified body if an interrupted write left the pair unequal.
+    """
+    options = []
+    if frames is not None:
+        options.append(frames)
+    if movie is not None:
+        options.append(_probe_auto_ltm_completion_tail(level, movie))
+    if companion is not None and companion.is_file():
+        try:
+            text = companion.read_text(encoding="utf-8").strip()
+            try:
+                packed = decode_complex_replay(text)
+            except (TypeError, ValueError):
+                combined = parse_combined_level_replay(text)
+                if combined.level_string != level.source_level_string:
+                    raise ValueError("companion belongs to a different level")
+                packed = decode_complex_replay(combined.replay_string)
+            options.append(packed.frames)
+        except (OSError, UnicodeError, ValueError) as exc:
+            print(f"[auto:user-splice:resume] ignoring unusable saved companion {companion}: {exc}",
+                  flush=True)
+    best = None
+    best_key = None
+    for frames in options:
+        body = tuple(editable_frames(frames))
+        evaluated = evaluate_replay_with_sentinel(level, body)
+        if not evaluated.valid or evaluated.finish_tick is None:
+            continue
+        body = body[:evaluated.finish_tick]
+        try:
+            checked = verify_trimmed_replay(level, body)
+        except ValueError:
+            continue
+        key = auto_candidate_outcome_key(
+            AutoCandidate((*body, InputFrame()), checked, "saved completion"),
+            AUTO_OBJECTIVE_SPEEDRUN)
+        if best_key is None or key < best_key:
+            best, best_key = body, key
+    return best
 
 
 def _write_result(
@@ -5286,7 +5334,7 @@ def _promote_verified_global_auto_splice_bests(
             if old.feasible and old.frame <= len(existing) and (
                     old_best is None or old.objective_key < old_best):
                 old_best = old.objective_key
-        if old_best is not None and scored.objective_key >= old_best:
+        if not record_improves(scored.objective_key, old_best):
             continue
         save_stage_best(stage.name, completed)
         improved.append(stage.name)
@@ -5344,6 +5392,9 @@ def _run_inter_round_multisplicer_auto(
         except (OSError, LtmError, ValueError, RuntimeError) as exc:
             print(message(f"ignoring unusable saved output: {exc}"), flush=True)
 
+    recovered = _recover_saved_completion(level, None, None, replay_output_path)
+    if recovered is not None:
+        options.append(recovered)
     best = None
     best_key = None
     for candidate in options:
@@ -5414,7 +5465,7 @@ def _run_inter_round_multisplicer_auto(
                   f"{len(best)}-frame completion; "
                   f"simulate-enemies={str(getattr(level, 'simulate_enemies', False)).lower()}; "
                   f"{args.auto_splice_global_auto_stagnation_rounds} stagnant rounds; "
-                  f"reset on any global-best gain; "
+                  f"reset on any non-noise global-best gain; "
                   f"no fixed round cap; workers {args.workers or 'auto'}"), flush=True)
     published = 0
     winner = best
@@ -5438,7 +5489,7 @@ def _run_inter_round_multisplicer_auto(
         key = auto_candidate_outcome_key(
             AutoCandidate((*packed, InputFrame()), checked, "verified inter-round-auto"),
             AUTO_OBJECTIVE_SPEEDRUN)
-        if key >= best_key:
+        if not record_improves(key, best_key):
             return
         # Only clean verified winners, not the millions of search proposals.
         # A completed movie has no live continuation after its sentinel.
@@ -6389,13 +6440,14 @@ def main() -> None:
                 summary_frames = replay.frames
                 recorded_full_run_frames = recorded_summary_frames
                 saved_final_frames = None
+                saved_final_movie = None
                 if output_path.is_file():
                     # A named-splice summary compares saved intermediate bests
                     # against the *saved final replay*, not the original input.
                     try:
                         saved_final = _load_source(
                             output_path, levels_file_path=source.levels_file_path,
-                            explicit_level_id=common_config.level_id,
+                            explicit_level_id=source.level_id or common_config.level_id,
                             ltm_postroll=common_config.ltm_postroll)
                     except (LtmError, OSError, ValueError) as exc:
                         print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice:resume] ignoring unreadable saved output "
@@ -6407,9 +6459,19 @@ def main() -> None:
                         recorded_final_frames = decode_complex_replay(
                             saved_final.combined.replay_string).frames
                         saved_final_frames = tuple(editable_frames(recorded_final_frames))
+                        saved_final_movie = saved_final.ltm_movie
                         if args.auto_ls_splice:
                             summary_frames = saved_final_frames
                             recorded_full_run_frames = recorded_final_frames
+                if not args.auto_ls_splice:
+                    recovered = _recover_saved_completion(
+                        level, saved_final_frames, saved_final_movie, replay_output_path)
+                    if recovered is not None:
+                        if recovered != saved_final_frames:
+                            print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} "
+                                  f"[auto:user-splice:resume] recovered verified saved "
+                                  f"completion: {len(recovered)} frames", flush=True)
+                        saved_final_frames = recovered
                 reference_frames = None
                 if args.auto_splice_reference is not None and not args.auto_ls_splice:
                     ref_path = args.auto_splice_reference
@@ -6789,7 +6851,7 @@ def main() -> None:
                             previous_key = completed_key(previous)
                             polished_key = completed_key(polished)
                             if (polished_key is not None and
-                                    (previous_key is None or polished_key < previous_key)):
+                                    record_improves(polished_key, previous_key)):
                                 completed_best[0] = polished
                                 phase_improvements += 1
                                 stagnant_route_rounds = 0
@@ -7060,9 +7122,9 @@ def main() -> None:
                                 old_saved = saved_stage_seed(rejoin_name)
                                 old_rank = stage_rank(shared_rejoin, old_saved)
                                 new_rank = stage_rank(shared_rejoin, preferred)
-                                if old_rank is None or new_rank < old_rank:
+                                if record_improves(new_rank, old_rank):
                                     save_stage_best(rejoin_name, preferred)
-                                if old_rank is None or new_rank <= old_rank:
+                                if record_improves(new_rank, old_rank) or old_saved == preferred:
                                     _atomic_write_text(main_meta, json.dumps({
                                         'version': 1, 'route': preferred_route,
                                         'identity': checkpoint_identity,

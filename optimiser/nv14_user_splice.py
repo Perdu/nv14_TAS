@@ -18,6 +18,7 @@ import math
 import random
 import time
 
+from nv14_score import RECORD_SCORE_EPSILON, record_improves
 from nv14_auto import evaluate_replay_with_sentinel
 from nv14_endpoint import EndpointGoal, EndpointEvaluator, EndpointEvaluation
 from nv14_engine import InputFrame, Level, StaticColliderKind, parse_level_string
@@ -588,6 +589,8 @@ def _stage_savings_text(goal: EndpointGoal,
                         else after - before)
     result = f"vs {label}: {frames_saved:+d} frames saved"
     if pixel_saving is not None and math.isfinite(pixel_saving):
+        if abs(pixel_saving) <= RECORD_SCORE_EPSILON:
+            pixel_saving = 0.0
         return result + f", {pixel_saving:+.6g} px saved ({pixel_label})"
     if all(math.isfinite(v) for v in (reference.x, reference.y, candidate.x, candidate.y)):
         return (result + f", position dx {candidate.x-reference.x:+.6g} px, "
@@ -817,7 +820,7 @@ def optimise_user_splices(
         for i, endpoint in enumerate(original_endpoints)
     ) if registered_workspace is not None else (None,) * len(stages))
 
-    def final_rank(frames):
+    def final_rank(frames, *, protect_source_controls=True):
         # The named goals are search hints, NOT finish requirements. Once a
         # completed replay is required, rank it by actual completion time and
         # exit proximity, independently of every named endpoint objective.
@@ -842,7 +845,8 @@ def optimise_user_splices(
                 completed = verify_trimmed_replay(level, frames[:length])
             except ValueError:
                 return None
-            if source_complete and not _control_preserved(source_eval, completed):
+            if (protect_source_controls and source_complete and
+                    not _control_preserved(source_eval, completed)):
                 return None
             return (_completed_rank(completed, length),), tuple(frames[:length])
         return (original_endpoints[-1].evaluate(frames).objective_key,), tuple(frames)
@@ -910,7 +914,7 @@ def optimise_user_splices(
         # Never let an older input replay overwrite a faster verified final
         # result. Independently verify the archived movie in real physics.
         physical = evaluate_replay_with_sentinel(level, saved_final)
-        saved_complete = physical.valid and physical.finish_tick == len(saved_final)
+        saved_complete = physical.valid and physical.finish_tick is not None
         if saved_complete:
             if not require_complete:
                 # The source may be an incomplete but very strong checkpoint.
@@ -920,21 +924,62 @@ def optimise_user_splices(
                 best_rank = rescored[0] if rescored is not None else None
                 best_output = rescored[1] if rescored is not None else source
             require_complete = True  # do not replace a completed movie with a partial one
-            saved_rank = final_rank(_materialise_splice_tail(saved_final, len(current) - 1))
+            # Historical best protection is independent of the current input's
+            # route controls. New proposals still have to preserve them.
+            # Trim recorder padding (including an explicit completion tick).
+            saved_final = saved_final[:physical.finish_tick]
+            saved_rank = final_rank(saved_final, protect_source_controls=False)
             if saved_rank is not None:
-                if best_rank is None or saved_rank[0] < best_rank:
+                if best_rank is None or not record_improves(best_rank, saved_rank[0]):
                     best_rank, best_output = saved_rank
                 if progress:
                     progress("[auto:user-splice:resume] verified compatible saved final "
                              "replay; retained as the score baseline")
             elif progress:
                 progress("[auto:user-splice:resume] saved completed replay fails "
-                         "current route-control or completion verification; "
+                         "canonical completion verification; "
                          "retaining on disk until a new verified completion is found")
         elif progress:
             progress("[auto:user-splice:resume] saved final is not a verified "
                      "completion; treating it as an obsolete search artifact, "
                      "not a barrier to a new run")
+    # Standalone Hybrid's 'end' checkpoint is another durable record, not
+    # merely a score from this invocation. The main WIP can have been replaced
+    # by a standalone search, or an earlier LTM reload can have lost its tail.
+    # Only independently completed end checkpoints can protect full-run rank.
+    recovered_end = False
+    if single_input_seed and stages[0].name == "end" and not summary_only:
+        for archived in (saved_stage_candidates or {}).get("end", ()):
+            body = tuple(editable_frames(archived))
+            physical = evaluate_replay_with_sentinel(level, body)
+            if not physical.valid or physical.finish_tick is None:
+                continue
+            body = body[:physical.finish_tick]
+            try:
+                checked = verify_trimmed_replay(level, body)
+            except ValueError:
+                continue
+            rank = (_completed_rank(checked, len(body)),)
+            if not record_improves(rank, saved_rank[0] if saved_rank is not None else None):
+                continue
+            saved_rank, saved_final = (rank, body), body
+            recovered_end = True
+        if recovered_end:
+            if not require_complete:
+                require_complete = True
+                baseline = final_rank(current)
+                best_rank = baseline[0] if baseline is not None else None
+                best_output = baseline[1] if baseline is not None else source
+            if best_rank is None or not record_improves(best_rank, saved_rank[0]):
+                best_rank, best_output = saved_rank
+                # Repair the full-run output so a later stage-only gain cannot
+                # erase the last durable copy of this historical completion.
+                if best_callback:
+                    best_callback(best_output)
+                if progress:
+                    progress(f"[auto:user-splice:resume] restored verified saved 'end' "
+                             f"completion ({len(best_output)} frames) as the full-run "
+                             "record; not a new improvement")
     improvements = attempts = evaluations = stagnant = 0
     # A manually edited completed input is authoritative when it is faster
     # than the older output on disk. Previously it became the in-memory best
@@ -942,8 +987,8 @@ def optimise_user_splices(
     # Summary-only is read-only. Merge-only may publish a verified, faster
     # manually edited input, but never creates search checkpoints or sidecars.
     if (not summary_only and source_complete and
-            saved_final_frames is not None and baseline is not None and
-            (saved_rank is None or baseline[0] < saved_rank[0])):
+            (saved_final_frames is not None or recovered_end) and baseline is not None and
+            (saved_rank is None or record_improves(baseline[0], saved_rank[0]))):
         if best_callback:
             best_callback(baseline[1])
         improvements += 1
@@ -964,7 +1009,7 @@ def optimise_user_splices(
                 lookback=config.lookback):
             padded = _materialise_splice_tail(joined, len(current)-1)
             scored = final_rank(padded)
-            if scored is None or (best_rank is not None and scored[0] >= best_rank):
+            if scored is None or not record_improves(scored[0], best_rank):
                 continue
             best_rank, best_output = scored
             current = padded
@@ -1259,14 +1304,14 @@ def optimise_user_splices(
             if not candidate.feasible or candidate.frame > checked.finish_tick:
                 continue
             previous = stage_checkpoint_evals[i]
-            if previous is not None and candidate.objective_key >= previous.objective_key:
+            if previous is not None and not record_improves(candidate.objective_key, previous.objective_key):
                 continue
             stage_checkpoints[i] = exported
             stage_checkpoint_evals[i] = candidate
             stage_checkpoint_origin[i] = origin
             stage_checkpoint_lineage[i] = {}
             stage_checkpoint_sources[i] = origin
-            if stage_best[i] is None or candidate.objective_key < stage_best[i]:
+            if record_improves(candidate.objective_key, stage_best[i]):
                 stage_best[i] = candidate.objective_key
                 stage_best_evaluation[i] = candidate
             promoted += 1
@@ -1399,7 +1444,7 @@ def optimise_user_splices(
             archived_evaluation = stage_checkpoint_evals[i]
             if (baseline_evaluation is not None and
                     (archived_evaluation is None or
-                     baseline_evaluation.objective_key < archived_evaluation.objective_key)):
+                     record_improves(baseline_evaluation.objective_key, archived_evaluation.objective_key))):
                 exported = stage_export(current, i)
                 stage_checkpoints[i] = exported
                 stage_checkpoint_evals[i] = baseline_evaluation
@@ -1857,7 +1902,7 @@ def optimise_user_splices(
                 changed_archive = selected != archived_frontiers[later]
                 archived_frontiers[later] = selected
                 if (stage_checkpoint_evals[later] is None or
-                        score.objective_key < stage_checkpoint_evals[later].objective_key):
+                        record_improves(score.objective_key, stage_checkpoint_evals[later].objective_key)):
                     stage_checkpoints[later] = padded
                     stage_checkpoint_evals[later] = score
                     stage_checkpoint_origin[later] = "verified merge"
@@ -1883,7 +1928,7 @@ def optimise_user_splices(
                     # not stage_checkpoint_evals. Keep both in sync or a
                     # worse search candidate can overwrite this merged best.
                     if (stage_best[later] is None or
-                            score.objective_key < stage_best[later]):
+                            record_improves(score.objective_key, stage_best[later])):
                         stage_best[later] = score.objective_key
                         stage_best_evaluation[later] = score
                     upgraded += 1
@@ -1901,7 +1946,7 @@ def optimise_user_splices(
             # A completed improvement is never rejected by helper goals.
             complete = final_rank(padded)
             completion_ok = complete is not None
-            if complete is not None and (best_rank is None or complete[0] < best_rank):
+            if complete is not None and record_improves(complete[0], best_rank):
                 best_rank, best_output = complete
                 current = padded
                 improvements += 1
@@ -2085,13 +2130,13 @@ def optimise_user_splices(
                          physical.finish_tick < score.frame)):
                         continue
                     old_score = stage_checkpoint_evals[later]
-                    if old_score is not None and score.objective_key >= old_score.objective_key:
+                    if old_score is not None and not record_improves(score.objective_key, old_score.objective_key):
                         continue
                     before = old_score.objective_key if old_score is not None else None
                     offer_candidate(prefix, later,
                                     f"{source_name} already reaches {stages[later].name}")
                     after = stage_checkpoint_evals[later]
-                    if after is not None and (before is None or after.objective_key < before):
+                    if after is not None and (before is None or record_improves(after.objective_key, before)):
                         promoted_stages += 1
                         if progress:
                             status = (f"; source dies later at frame {physical.dead_tick}"
@@ -2305,9 +2350,9 @@ def optimise_user_splices(
                                        if later is not None and
                                        stage_checkpoint_evals[later] is not None else None)
                         new_stage = (after_stage is not None and
-                                     (before_stage is None or after_stage < before_stage))
+                                     record_improves(after_stage, before_stage))
                         new_best = (best_rank is not None and
-                                    (before_best is None or best_rank < before_best))
+                                    (before_best is None or record_improves(best_rank, before_best)))
                         stage_gains += int(new_stage)
                         completed_gains += int(new_best)
                         if merge_verbose and progress and (new_stage or new_best):
@@ -2693,9 +2738,9 @@ def optimise_user_splices(
                                    if later is not None and stage_checkpoint_evals[later] is not None
                                    else None)
                 stage_improved = (after_stage_key is not None and
-                                  (before_stage_key is None or after_stage_key < before_stage_key))
+                                  record_improves(after_stage_key, before_stage_key))
                 completion_improved = (best_rank is not None and
-                                      (before_completion_rank is None or best_rank < before_completion_rank))
+                                      (before_completion_rank is None or record_improves(best_rank, before_completion_rank)))
                 improved_stages += int(stage_improved)
                 improved_completions += int(completion_improved)
                 if progress and merge_verbose:
@@ -3171,8 +3216,7 @@ def optimise_user_splices(
                         else None
                     )
                     is_final_gain = (candidate_final is not None
-                                     and (best_rank is None
-                                          or candidate_final[0] < best_rank))
+                                     and record_improves(candidate_final[0], best_rank))
                     # A newly saved completed replay can improve the full-run
                     # ranking without beating the saved *stage* absolute best.
                     # Snapshot that comparison before the candidate can update
@@ -3186,7 +3230,7 @@ def optimise_user_splices(
                             previous_absolute = saved_completion
                     absolute_stage_gain = (evaluation.feasible and
                                            (previous_absolute is None or
-                                            evaluation.objective_key < previous_absolute.objective_key))
+                                            record_improves(evaluation.objective_key, previous_absolute.objective_key)))
                     if not evaluation.feasible:
                         if not is_final_gain:
                             return
@@ -3206,7 +3250,7 @@ def optimise_user_splices(
                         if single_input_seed:
                             previous_session = session_stage_evaluations[index]
                             if (previous_session is None or
-                                    rank < previous_session.objective_key):
+                                    record_improves(rank, previous_session.objective_key)):
                                 session_stage_evaluations[index] = evaluation
                                 if session_best_callback is not None:
                                     # The named checkpoint remains the absolute
@@ -3222,7 +3266,10 @@ def optimise_user_splices(
                                         f"{_stage_improvement_text(stage.goal, previous_session, evaluation)}; "
                                         f"{_stage_savings_text(stage.goal, evaluation, input_stage_evals[index], 'input run')}; "
                                         f"{_stage_savings_text(stage.goal, evaluation, previous_absolute, 'previous absolute best')}")
-                        if old_stage_rank is None or rank < old_stage_rank:
+                        saved_stage = stage_checkpoint_evals[index]
+                        if (record_improves(rank, old_stage_rank) and
+                                (saved_stage is None or
+                                 record_improves(rank, saved_stage.objective_key))):
                             if (not single_input_seed and index < last_stage and
                                     old_evaluation is not None and
                                     old_evaluation.frame > evaluation.frame):
@@ -3291,6 +3338,11 @@ def optimise_user_splices(
                                 f"-> {len(best_output)}"
                                 if previous_best_rank is not None else
                                 f"first eligible verified completion at frame {len(best_output)}")
+                            if require_complete and previous_best_rank is not None:
+                                completed_text += (
+                                    f"; verified pre-finish exit distance "
+                                    f"{previous_best_rank[0][1]:.12g} -> "
+                                    f"{candidate_rank[0][1]:.12g} px")
                             # Standalone Hybrid may save a better *completed*
                             # replay while a stronger stage checkpoint is
                             # still the absolute best. Mark this line itself,
@@ -3533,7 +3585,7 @@ def optimise_user_splices(
                                 previous = final_rank(_materialise_splice_tail(
                                     best_output, len(current) - 1))
                                 best_rank = previous[0] if previous is not None else None
-                            if best_rank is None or result_rank[0] < best_rank:
+                            if record_improves(result_rank[0], best_rank):
                                 best_rank, best_output = result_rank
                                 current = _materialise_splice_tail(candidate, len(current)-1)
                                 propagation_seed = current

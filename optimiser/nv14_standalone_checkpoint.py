@@ -9,6 +9,8 @@ from pathlib import Path
 import json
 import time
 
+from nv14_score import record_improves
+
 
 def publish_named_checkpoint(*, input_path: Path, output_path: Path,
                              replay_output_path: Path | None, goal_path: Path,
@@ -79,7 +81,7 @@ def publish_named_checkpoint(*, input_path: Path, output_path: Path,
         score = check(existing)
         if score.feasible and (old_best is None or score.objective_key < old_best):
             old_best = score.objective_key
-    if old_best is not None and evaluated.objective_key >= old_best:
+    if not record_improves(evaluated.objective_key, old_best):
         print(f"[standalone:checkpoint] {name!r}: existing named checkpoint "
               "is at least as good; retained", flush=True)
         return False
