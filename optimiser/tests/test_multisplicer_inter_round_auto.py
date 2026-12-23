@@ -112,7 +112,8 @@ def test_global_auto_stagnation_rounds_passes_to_inter_round_and_final_campaign(
 
     def campaign(level, body, config, **kwargs):
         observed.append((kwargs['runs'], kwargs['stagnation_runs'],
-                         kwargs['stagnation_on_any_gain']))
+                         kwargs['stagnation_distance_threshold'],
+                         kwargs['stagnation_small_gain_min_remaining']))
         return SimpleNamespace(result=SimpleNamespace(
             best=AutoCandidate((*body, InputFrame()), _test_eval(body), 'same')),
             completed_runs=3, interrupted=False)
@@ -124,7 +125,7 @@ def test_global_auto_stagnation_rounds_passes_to_inter_round_and_final_campaign(
             source=SimpleNamespace(), output_path=tmp_path / 'best.ltm',
             replay_output_path=None, level_identifier='55-4', color=False,
             round_number=1, final_pass=final)
-    assert observed == [(0, 3, True), (0, 3, True)]
+    assert observed == [(0, 3, 0.1, 0), (0, 3, 0.1, 2)]
 
 
 def test_inter_round_auto_campaign_is_unbounded_five_stagnant_and_full_replay(monkeypatch, tmp_path):
@@ -181,7 +182,8 @@ def test_global_auto_publishes_subpixel_same_frame_gain(monkeypatch, tmp_path, c
     monkeypatch.setattr(cli, "_write_result", lambda *a: written.append(a[-1]))
 
     def campaign(level, frames, config, **kwargs):
-        assert kwargs["stagnation_on_any_gain"] is True
+        assert kwargs["stagnation_distance_threshold"] == 0.1
+        assert kwargs["stagnation_small_gain_min_remaining"] == (2 if final_pass else 0)
         candidate = AutoCandidate((*improved, InputFrame()), evaluate(level, improved), "test")
         kwargs["best_callback"](candidate)
         return SimpleNamespace(result=SimpleNamespace(best=candidate),

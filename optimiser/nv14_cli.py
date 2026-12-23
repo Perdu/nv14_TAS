@@ -3450,7 +3450,8 @@ def build_parser() -> argparse.ArgumentParser:
                          help="named multi-splicer: stop each whole-run Auto pass "
                               "after N consecutive stagnant rounds, both between "
                               "splice rounds and after the final merge (default: 5); "
-                              "every strict global-best gain resets the counter")
+                              "frame gains or distance gains >0.1 px reset the counter; "
+                              "smaller gains in the final pass guarantee two remaining rounds (capped at N)")
     command.add_argument("--splice-merge-verbose", dest="auto_splice_merge_verbose",
                          modes=auto_modes, action="store_true",
                          help="log every merge pairing/rejection (default: compact progress and saved gains)")
@@ -5570,8 +5571,9 @@ def _run_inter_round_multisplicer_auto(
                   f"{len(best)}-frame completion; "
                   f"simulate-enemies={str(getattr(level, 'simulate_enemies', False)).lower()}; "
                   f"{args.auto_splice_global_auto_stagnation_rounds} stagnant rounds; "
-                  f"reset on any global-best gain; "
-                  f"no fixed round cap; workers {args.workers or 'auto'}"), flush=True)
+                  f"reset on frame gains or >0.1 px distance gains; "
+                  + ("smaller gains ensure at least 2 rounds remain (capped at the limit); " if final_pass else "")
+                  + f"no fixed round cap; workers {args.workers or 'auto'}"), flush=True)
     published = 0
     winner = best
 
@@ -5628,7 +5630,8 @@ def _run_inter_round_multisplicer_auto(
     campaign = optimise_autonomous_campaign(
         level, best, config, workers=args.workers,
         runs=0, stagnation_runs=args.auto_splice_global_auto_stagnation_rounds,
-        stagnation_on_any_gain=True,
+        stagnation_distance_threshold=0.1,
+        stagnation_small_gain_min_remaining=2 if final_pass else 0,
         progress=progress,
         best_callback=publish, status=lambda line: print(message(line), flush=True),
         level_identifier=level_identifier)

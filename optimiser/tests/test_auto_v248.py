@@ -970,14 +970,37 @@ def test_v305_parallel_stagnation_limit_stops_after_committed_rounds(
 
 
 @pytest.mark.parametrize("workers", [1, 2])
-@pytest.mark.parametrize("any_gain, distance, expected_rounds", [
-    (False, 9.9, 6), (True, 9.9, 9),
-    (False, 10.0 - 2.90967e-11, 6), (True, 10.0 - 2.90967e-11, 9),
+@pytest.mark.parametrize("any_gain, threshold, minimum, patience, gains, expected_rounds, expected_counters", [
+    # Old standalone/default and strict-any-gain policies are unchanged.
+    (False, None, 0, 5, {4: 9.9}, 6, {4: 3}),
+    (True, None, 0, 5, {4: 9.9}, 9, {4: 0}),
+    (False, None, 0, 5, {4: 10.0 - 2.90967e-11}, 6, {4: 3}),
+    (True, None, 0, 5, {4: 10.0 - 2.90967e-11}, 9, {4: 0}),
+    # Inter-splice pass: exactly 0.1 does not reset; >0.1 resets.
+    (False, 0.1, 0, 5, {4: 9.9}, 6, {4: 3}),
+    (False, 0.1, 0, 5, {4: 9.8999}, 9, {4: 0}),
+    (False, 0.1, 0, 5, {4: 9.99}, 6, {4: 3}),
+    (False, 0.1, 0, 5, {2: 9.91, 3: 9.82, 4: 9.73}, 6, {2: 1, 3: 2, 4: 3}),
+    # Final pass: neither an early gain nor a gain with exactly 2 left adds time.
+    (False, 0.1, 2, 5, {2: 9.99}, 6, {2: 1}),
+    (False, 0.1, 2, 5, {4: 9.9}, 6, {4: 3}),
+    (False, 0.1, 2, 5, {4: 9.99}, 6, {4: 3}),
+    (False, 0.1, 2, 5, {4: 9.8999}, 9, {4: 0}),
+    (False, 0.1, 2, 5, {4: 10.0 - 2.90967e-11}, 6, {4: 3}),
+    # Only replenish missing rounds. Repeated small gains never grow the limit.
+    (False, 0.1, 2, 5, {5: 9.99}, 7, {5: 3}),
+    (False, 0.1, 2, 5, {6: 9.99}, 8, {6: 3}),
+    (False, 0.1, 2, 5, {5: 9.99, 6: 9.98, 7: 9.97}, 9, {5: 3, 6: 3, 7: 3}),
+    (False, 0.1, 2, 5, {5: 9.99, 6: 9.8}, 11, {5: 3, 6: 0}),
+    # A configured limit below two still caps the remaining allowance.
+    (False, 0.1, 2, 1, {2: 9.99}, 3, {2: 0}),
+    (False, 0.1, 2, 3, {3: 9.99}, 5, {3: 1}),
 ])
-def test_global_auto_small_saved_gain_restarts_five_round_patience(
-    monkeypatch, workers, any_gain, distance, expected_rounds,
+def test_global_auto_small_saved_gain_stagnation_policy(
+    monkeypatch, workers, any_gain, threshold, minimum, patience,
+    gains, expected_rounds, expected_counters,
 ):
-    """A 0.1px gain in round 4 must buy five more rounds for Global Auto."""
+    """Every best is saved; small final gains replenish rather than add patience."""
     generation = 0
     messages = []
     published = []
@@ -994,9 +1017,11 @@ def test_global_auto_small_saved_gain_restarts_five_round_patience(
             return _result(410, 10.0, seed=config.seed)
         if workers == 1:
             generation += 1
+        reached = [round_index for round_index in gains if round_index <= generation]
+        latest = max(reached, default=0)
         result = _result(
-            409, distance if generation >= 4 else 10.0,
-            marker=InputFrame(right=generation >= 4),
+            409, gains.get(latest, 10.0),
+            replay_id=latest,
             baseline_tick=len(frames), seed=config.seed, iterations=config.iterations,
         )
         if best_callback is not None:
@@ -1017,21 +1042,25 @@ def test_global_auto_small_saved_gain_restarts_five_round_patience(
 
     campaign = parallel.optimise_autonomous_campaign(
         object(), (InputFrame(),) * 410, AutoConfig(iterations=1, seed=29),
-        workers=workers, runs=0, stagnation_runs=5,
-        stagnation_on_any_gain=any_gain, search=fake_search,
+        workers=workers, runs=0, stagnation_runs=patience,
+        stagnation_on_any_gain=any_gain, stagnation_distance_threshold=threshold,
+        stagnation_small_gain_min_remaining=minimum, search=fake_search,
         status=messages.append, best_callback=published.append,
     )
     assert not campaign.interrupted
     assert campaign.completed_runs == expected_rounds
     assert campaign.result.finish_tick == 409
+    distance = gains[max(gains)]
     assert campaign.result.best.evaluation.pre_finish_exit_distance == distance
     assert any(candidate.evaluation.pre_finish_exit_distance == distance
                for candidate in published)
-    round_four = next(line for line in messages
-                      if line.startswith("[auto:stagnation] round 4:"))
-    assert ("stagnant 0/5" if expected_rounds == 9 else "stagnant 3/5") in round_four
-    assert f"(0, 409, 10.0) -> (0, 409, {distance})" in round_four
-    assert messages[-1].startswith("[auto:stagnation] stopping after 5")
+    for round_index, counter in expected_counters.items():
+        line = next(line for line in messages
+                    if line.startswith(f"[auto:stagnation] round {round_index}:"))
+        assert f"stagnant {counter}/{patience};" in line
+        prior_round = max((i for i in gains if i < round_index), default=0)
+        assert f"(0, 409, {gains.get(prior_round, 10.0)}) -> (0, 409, {gains[round_index]})" in line
+    assert messages[-1].startswith(f"[auto:stagnation] stopping after {patience}")
 
 
 class _RunningSteppedPool(_SteppedPool):

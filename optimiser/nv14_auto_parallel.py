@@ -2450,6 +2450,8 @@ def _auto_checkpoint_identity(
     stagnation_runs: int,
     level_identifier: str | None,
     stagnation_on_any_gain: bool = False,
+    stagnation_distance_threshold: float | None = None,
+    stagnation_small_gain_min_remaining: int = 0,
 ) -> dict[str, object]:
     level_source = getattr(level, "source_level_string", None)
     if not isinstance(level_source, str) or not level_source:
@@ -2472,6 +2474,9 @@ def _auto_checkpoint_identity(
     }
     if stagnation_on_any_gain:
         configuration["stagnation_on_any_gain"] = True
+    if stagnation_distance_threshold is not None:
+        configuration["stagnation_distance_threshold"] = stagnation_distance_threshold
+        configuration["stagnation_small_gain_min_remaining"] = stagnation_small_gain_min_remaining
     return {
         "optimiser_version": OPTIMISER_VERSION,
         "optimiser_build_sha256": optimiser_build_hash(),
@@ -3042,6 +3047,8 @@ def optimise_autonomous_campaign(
     runs: int = 1,
     stagnation_runs: int = 0,
     stagnation_on_any_gain: bool = False,
+    stagnation_distance_threshold: float | None = None,
+    stagnation_small_gain_min_remaining: int = 0,
     progress: ProgressCallback | None = None,
     best_callback: BestCallback | None = None,
     status: StatusCallback | None = None,
@@ -3059,7 +3066,11 @@ def optimise_autonomous_campaign(
     after that many consecutive committed rounds without a significant gain
     under the objective/half-pixel rule. ``stagnation_on_any_gain=True``
     instead resets on every strict improvement in the persisted outcome key,
-    including sub-half-pixel same-objective gains.
+    including sub-half-pixel same-objective gains. Alternatively, the
+    distance threshold sets a strict same-objective distance requirement;
+    smaller strict gains ensure at least stagnation_small_gain_min_remaining
+    rounds remain, capped by the configured stagnation limit. They neither
+    accumulate extra patience nor reset the full counter.
     Each completed round retains a half-worker minimum, plus one survivor for
     each competitive distinct splice niche up to one survivor per worker.
     Exact replay, recipient and breeding-family controls preserve route breadth.
@@ -3075,6 +3086,13 @@ def optimise_autonomous_campaign(
         raise ValueError("auto runs must be non-negative")
     if stagnation_runs < 0:
         raise ValueError("Auto stagnation runs must be non-negative")
+    if stagnation_distance_threshold is not None:
+        if (stagnation_on_any_gain or not math.isfinite(stagnation_distance_threshold)
+                or stagnation_distance_threshold < 0):
+            raise ValueError("invalid Auto stagnation distance threshold")
+    if (stagnation_small_gain_min_remaining < 0 or
+            (stagnation_small_gain_min_remaining and stagnation_distance_threshold is None)):
+        raise ValueError("invalid Auto small-gain minimum remaining rounds")
     if runs == 0 and config.iterations == 0:
         raise ValueError("indefinite Auto runs require a positive iteration budget")
     worker_count = automatic_auto_worker_count() if workers == 0 else workers
@@ -3100,6 +3118,8 @@ def optimise_autonomous_campaign(
             stagnation_runs=stagnation_runs,
             level_identifier=level_identifier,
             stagnation_on_any_gain=stagnation_on_any_gain,
+            stagnation_distance_threshold=stagnation_distance_threshold,
+            stagnation_small_gain_min_remaining=stagnation_small_gain_min_remaining,
         )
     )
 
@@ -3309,21 +3329,46 @@ def optimise_autonomous_campaign(
         nonlocal consecutive_stagnant_rounds, last_improvement_round
         nonlocal stagnation_outcome_key
         previous_key = stagnation_outcome_key
-        improved = (record_improves(outcome_key, previous_key) if stagnation_on_any_gain
-                    else _significant_stagnation_improvement(previous_key, outcome_key))
+        gained = record_improves(outcome_key, previous_key)
+        if stagnation_distance_threshold is not None:
+            # Compare the distance against the boundary, rather than subtracting
+            # two nearby distances (which can turn an exact 0.1 into >0.1).
+            improved = gained and (
+                tuple(outcome_key[:2]) < tuple(previous_key[:2]) or
+                (tuple(outcome_key[:2]) == tuple(previous_key[:2]) and
+                 float(outcome_key[2]) <
+                 float(previous_key[2]) - stagnation_distance_threshold)
+            )
+        elif stagnation_on_any_gain:
+            improved = gained
+        else:
+            improved = _significant_stagnation_improvement(previous_key, outcome_key)
         if improved:
             consecutive_stagnant_rounds = 0
             last_improvement_round = completed_runs
+            reason = "global best improved; counter reset"
         else:
             consecutive_stagnant_rounds += 1
+            if gained and stagnation_small_gain_min_remaining and stagnation_runs:
+                min_remaining = min(stagnation_small_gain_min_remaining, stagnation_runs)
+                # The round containing the gain has already been counted.
+                # Preserve a longer remaining allowance if one exists, otherwise
+                # grant just enough patience to run min_remaining more rounds.
+                consecutive_stagnant_rounds = min(
+                    consecutive_stagnant_rounds, stagnation_runs - min_remaining
+                )
+                remaining = stagnation_runs - consecutive_stagnant_rounds
+                reason = (f"small global-best gain; {remaining} round(s) remaining "
+                          f"(minimum {min_remaining}; no full reset)")
+            else:
+                reason = "no counter-resetting global-best gain"
         if improved or not stagnation_on_any_gain:
             stagnation_outcome_key = outcome_key
         if status is not None and stagnation_runs > 0:
-            reason = ("global best improved; counter reset" if improved else
-                      "no counter-resetting global-best gain")
             status(
                 f"[auto:stagnation] round {completed_runs}: {reason}; "
-                f"stagnant {consecutive_stagnant_rounds}/{stagnation_runs}; "
+                f"stagnant {consecutive_stagnant_rounds}/"
+                f"{stagnation_runs}; "
                 f"outcome {previous_key} -> {outcome_key}"
             )
 
