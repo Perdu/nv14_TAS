@@ -1,9 +1,10 @@
 [local]
 search = "population"
-target_frame = 270
-range = "170:270"
-simulate-enemies = false
+target_frame = 280
+range = "160:280"
+simulate-enemies = true
 objective = "earliest-interaction"
 target-object = "exit:0"
 secondary_objective = "min-exit-distance"
 # require-interaction = ["testdoor:0"]
+lookback = 3
