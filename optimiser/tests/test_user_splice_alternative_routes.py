@@ -1224,3 +1224,134 @@ def test_start_first_round_only_alternate_resume_restores_full_route(
     main()
     assert calls[2:] == [(('230',), 1), (('240',), 1),
                          (('end',), 1), (('end',), 1)]
+
+
+@pytest.mark.parametrize('objective', ['max-x', 'earliest-arrival'])
+def test_isolated_rejoin_keeps_completed_best_as_score_only(monkeypatch, objective):
+    """Use the real coordinator, not a stub of optimise_user_splices."""
+    from nv14_auto import evaluate_replay_with_sentinel
+    from nv14_engine import InputFrame
+    from nv14_endpoint import EndpointGoal, EndpointEvaluator
+    from nv14_random_splice import RandomSpliceConfig
+    from tests.test_random_splice import _baseline
+
+    level, primary, _ = _baseline()
+    alternate = (InputFrame(left=True), *primary[1:], InputFrame(right=True), InputFrame(right=True))
+    assert evaluate_replay_with_sentinel(level, alternate).finish_tick == len(alternate) == 31
+    goal = (EndpointGoal(25, objective, target_region=(80, 90, 130, 138))
+            if objective == 'earliest-arrival' else EndpointGoal(10, objective))
+    evaluator = EndpointEvaluator(level, goal)
+    assert evaluator.evaluate(primary).objective_key < evaluator.evaluate(alternate).objective_key
+    stage = us.UserSpliceStage('seam', goal, 0, goal.target_frame)
+    searched, observed, frontier, writes = [], [], [], []
+
+    def no_mutations(_level, frames, *_args, **_kwargs):
+        searched.append(tuple(frames))
+        return [], 0, 1
+
+    monkeypatch.setattr(us, '_search_stage', no_mutations)
+    result = us.optimise_user_splices(
+        level, alternate, (stage,),
+        RandomSpliceConfig(iterations=4, workers=1, rounds=1, frontier=2),
+        completion_policy='checkpoint', saved_final_frames=primary,
+        seed_from_saved_final=False, saved_stage_candidates={}, saved_stage_frontiers={},
+        stage_result_callback=lambda name, frames: observed.append((name, frames)),
+        frontier_callback=lambda _name, frames: frontier.extend(frames),
+        best_callback=writes.append)
+    assert searched == [alternate]
+    assert observed == [('seam', alternate)]
+    assert primary not in frontier
+    # Do not undo the previous absolute-best protection: the full-run record
+    # remains primary, even though it is not an eligible branch-local seed.
+    assert result.frames == primary
+    assert writes == []
+
+
+@pytest.mark.parametrize('legacy', ['none', 'wrong-route', 'valid-alt', 'stale-hash',
+                                    'polluted-branch'])
+def test_real_alternate_seam_persists_slower_branch(tmp_path, monkeypatch, capsys, legacy):
+    """Exercise real stage selection and real LTM/TXT route exports."""
+    import hashlib
+    import json
+    from nv14_auto import evaluate_replay_with_sentinel
+    from nv14_endpoint import EndpointEvaluator
+    from nv14_engine import InputFrame
+    from nv14_ltm import LtmMovie
+    from nv14_replay import decode_complex_replay, editable_frames
+    from tests.test_ltm import _write_ltm, _basic_config
+    from tests.test_random_splice import _baseline
+
+    argv = _ltm_alt_branch_route(tmp_path)
+    level, primary, _ = _baseline()
+    alternate = (InputFrame(left=True), *primary[1:], InputFrame(right=True), InputFrame(right=True))
+
+    def log(frames):
+        lines = ['|Mboot:0|', '|K20|Mboot:1|']
+        lines += ['|Kff51|' if f.left else '|Kff53|' for f in frames]
+        return ('\n'.join((*lines, '|', '|')) + '\n').encode()
+
+    source = tmp_path / '00-0.ltm'
+    _write_ltm(source, log(primary), config=_basic_config(len(primary)+4),
+               extra_members=(('inputs9', log(alternate)),))
+    assert tuple(editable_frames(LtmMovie.load(source).replay_frames)) == primary
+    assert evaluate_replay_with_sentinel(level, primary).finish_tick == len(primary) == 29
+    assert evaluate_replay_with_sentinel(level, alternate).finish_tick == len(alternate) == 31
+    goals = tmp_path / 'goals'
+    for name in ('239', '240'):
+        (goals / f'{name}.txt').write_text(
+            '[local]\nobjective="max-x"\ntarget-frame=10\nrange="0:10"\n')
+    (goals / '250.txt').write_text(
+        '[local]\nobjective="earliest-arrival"\ntarget-frame=25\nrange="0:25"\n'
+        'target-region="80:90,130:138"\n')
+    routes = tmp_path / 'routes.toml'
+    routes.write_text('[multi-splicer]\nsplice-files=["230","239","250","end"]\n'
+                      'alt-route=["230","240","250"]\nbranch=9\n')
+    argv += ['--auto-runs', '1', '--start-at-splice', '239', '--stop-at-splice', '250']
+    args = parse_arguments(argv[1:])
+    seam = cli._load_named_splice_stages(level, primary, args, goals, ('250',))[0]
+    assert EndpointEvaluator(level, seam.goal).evaluate(primary).frame == 17
+    assert EndpointEvaluator(level, seam.goal).evaluate(alternate).frame == 19
+    stable = tmp_path / 'optim_250_alt_route.ltm'
+    text = tmp_path / '97-1_250_alt_route.txt'
+    meta = tmp_path / 'optim_250_alt_route.alt_route.json'
+    seen = []
+
+    def no_mutations(_level, frames, stage, *_args, **_kwargs):
+        seen.append((stage.name, tuple(frames)))
+        return [], 0, 1
+
+    monkeypatch.setattr(us, '_search_stage', no_mutations)
+    monkeypatch.setattr(sys, 'argv', argv)
+    if legacy in ('wrong-route', 'valid-alt'):
+        body = primary if legacy == 'wrong-route' else alternate
+        _write_ltm(stable, log(body), config=_basic_config(len(body)+4))
+        meta.write_text(json.dumps({'version': 1, 'route': 'alternate',
+                                    'identity': cli._user_splice_frontier_identity(level, seam)}))
+    elif legacy == 'polluted-branch':
+        # Old startup promotion also polluted the divergent stage archive.
+        _write_ltm(tmp_path / 'optim_240.ltm', log(primary),
+                   config=_basic_config(len(primary)+4))
+    elif legacy == 'stale-hash':
+        # Generate correct metadata, then replace the movie behind its back.
+        main()
+        assert stable.is_file()
+        _write_ltm(stable, log(primary), config=_basic_config(len(primary)+4))
+        seen.clear()
+    main()
+    assert ('250', alternate) in seen
+    assert tuple(editable_frames(LtmMovie.load(stable).replay_frames)) == alternate
+    assert tuple(editable_frames(decode_complex_replay(text.read_text()).frames)) == alternate
+    record = json.loads(meta.read_text())
+    assert record['version'] == 2 and record['route'] == 'alternate'
+    assert record['movie_sha256'] == hashlib.sha256(stable.read_bytes()).hexdigest()
+    normal = tmp_path / 'optim_250.ltm'
+    assert tuple(editable_frames(LtmMovie.load(normal).replay_frames)) == primary
+    if legacy in ('wrong-route', 'stale-hash'):
+        backup = stable.with_name(stable.name + '.unverified-route.bak')
+        assert tuple(editable_frames(LtmMovie.load(backup).replay_frames)) == primary
+    elif legacy == 'valid-alt':
+        assert not stable.with_name(stable.name + '.unverified-route.bak').exists()
+    # On a second invocation the correct historical branch stays independent.
+    before = stable.read_bytes()
+    main()
+    assert stable.read_bytes() == before

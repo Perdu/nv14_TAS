@@ -6352,13 +6352,13 @@ def main() -> None:
                         # than reserializing frames and risking LTM differences.
                         alias.parent.mkdir(parents=True, exist_ok=True)
                         _atomic_write_binary(alias, main_path.read_bytes())
+                    # Any generic stage writer can replace a shared seam with
+                    # a replay from either route. Only the route coordinator
+                    # may attach a new route label to the resulting movie.
+                    main_path.with_suffix('.route.json').unlink(missing_ok=True)
                     if from_global_auto:
                         record_stage_provenance(name, {
                             "source": "verified global Auto", "ancestors": {}})
-                        # A global completion can have come from either route.
-                        # Its inputs must not inherit stale primary/alternate
-                        # rejoin metadata from the previous checkpoint.
-                        main_path.with_suffix('.route.json').unlink(missing_ok=True)
                     print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice:stage-checkpoint] {name!r}: saved "
                           f"{main_path}" + (f" and {packed_path}" if packed_path else "") +
                           (" (verified global Auto completion; stage goal improved)"
@@ -6679,6 +6679,36 @@ def main() -> None:
                                 return left
                             return left if left_score <= right_score else right
 
+                        def known_primary_prefix(stage, candidate, alternate_seed, primary_seeds):
+                            # Stage archives from older campaigns may already
+                            # contain the primary replay. Do not call that an
+                            # alternate merely because it won a helper goal.
+                            # Compare exact controls through the actual goal,
+                            # not a nominal splice number or rounded position.
+                            from nv14_user_splice import _replay_control_prefix
+                            if candidate is None:
+                                return False
+                            evaluator = EndpointEvaluator(stage_world(stage), stage.goal)
+                            evaluation = evaluator.evaluate(_materialise_splice_tail(
+                                candidate, stage.goal.target_frame))
+                            if not evaluation.feasible:
+                                return False
+                            through = evaluation.frame + stage.goal.survive_after_goal
+                            if stage.goal.velocity_frames is not None:
+                                through = max(through, stage.goal.velocity_frames[1])
+                            prefix = _replay_control_prefix(candidate, through)
+                            return (prefix != _replay_control_prefix(alternate_seed, through) and
+                                    any(prefix == _replay_control_prefix(primary, through)
+                                        for primary in primary_seeds if primary is not None))
+
+                        def best_independent_alternate(stage, candidates, alternate_seed, primary_seeds):
+                            winner = None
+                            for candidate in candidates:
+                                if (stage_rank(stage, candidate) is not None and
+                                        not known_primary_prefix(stage, candidate, alternate_seed, primary_seeds)):
+                                    winner = better_stage(stage, winner, candidate)
+                            return winner
+
                         def phase_best_callback(frames):
                             canonical = tuple(editable_frames(frames))
                             checked = evaluate_replay_with_sentinel(level, canonical)
@@ -6986,29 +7016,63 @@ def main() -> None:
                                 main_seed = (main_results.get(primary_branch[-1].name)
                                              or saved_stage_seed(primary_branch[-1].name)
                                              or main_seed)
+                            alternate_origin = alt_seed
                             _, other_results = run_route_phase(
                                 'alternate-branch', other_branch, alt_seed,
                                 extra_seeds=((alt_seed,) if alt_branch_frames is not None
                                              else (initial_input,)),
                                 from_saved_final=False)
                             if other_branch:
-                                alt_seed = (other_results.get(other_branch[-1].name)
-                                            or saved_stage_seed(other_branch[-1].name)
-                                            or alt_seed)
+                                last_alt = other_branch[-1]
+                                alt_seed = (other_results.get(last_alt.name)
+                                            or saved_stage_seed(last_alt.name)
+                                            or alternate_origin)
+                                if known_primary_prefix(last_alt, alt_seed, alternate_origin,
+                                                        (main_seed, initial_input)):
+                                    # Historical generic stage bests/frontiers
+                                    # may have been contaminated before route
+                                    # isolation was fixed. Keep their overall
+                                    # scores but select an independent branch
+                                    # continuation instead of propagating them.
+                                    archive = _load_user_splice_frontiers(
+                                        level, (last_alt,), stage_outputs,
+                                        level_identifier=run_level_label).get(last_alt.name, ())
+                                    candidates = _load_user_splice_checkpoints(
+                                        stage_outputs, output_path, replay_output_path,
+                                        level_identifier=run_level_label).get(last_alt.name, ())
+                                    alt_seed = (best_independent_alternate(
+                                        last_alt, (*archive, *candidates, alternate_origin),
+                                        alternate_origin, (main_seed, initial_input))
+                                        or alternate_origin)
+                                    print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} "
+                                          f"[auto:user-splice:route] {last_alt.name!r}: "
+                                          "rejected primary-route prefix as alternate seed", flush=True)
 
                             rejoin_candidates = {}
                             frontier_additions = []
                             for branch_label, branch_seed in (('primary', main_seed),
                                                               ('alternate', alt_seed)):
+                                branch_frontier = []
                                 def capture_rejoin(_name, candidates):
                                     for candidate in candidates:
-                                        frontier_additions.append(tuple(editable_frames(candidate)))
+                                        candidate = tuple(editable_frames(candidate))
+                                        branch_frontier.append(candidate)
+                                        frontier_additions.append(candidate)
                                 _, join_results = run_route_phase(
                                     branch_label + '-rejoin', (shared_rejoin,), branch_seed,
                                     checkpoints={}, frontiers={}, from_saved_final=False,
                                     checkpoint_writer=lambda _name, _frames: None,
                                     frontier_writer=capture_rejoin)
                                 candidate = join_results.get(rejoin_name)
+                                if (branch_label == 'alternate' and
+                                        known_primary_prefix(shared_rejoin, candidate, branch_seed,
+                                                             (main_seed, rejoin_candidates.get('primary')))):
+                                    candidate = best_independent_alternate(
+                                        shared_rejoin, (*branch_frontier, branch_seed), branch_seed,
+                                        (main_seed, rejoin_candidates.get('primary')))
+                                    print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} "
+                                          f"[auto:user-splice:route] {rejoin_name!r}: "
+                                          "rejected primary-route prefix as alternate seam result", flush=True)
                                 if candidate is not None and stage_rank(shared_rejoin, candidate) is not None:
                                     rejoin_candidates[branch_label] = candidate
                                     frontier_additions.append(candidate)
@@ -7035,6 +7099,23 @@ def main() -> None:
                             alt_meta = alt_main.with_suffix('.alt_route.json')
                             checkpoint_identity = _user_splice_frontier_identity(
                                 level, shared_rejoin)
+                            # Seam goals alone cannot identify a route. Bind a
+                            # route label to both divergent route definitions
+                            # and the exact movie that the coordinator saved.
+                            branch_stages = {
+                                'primary': stages[prefix_count:rejoin_index],
+                                'alternate': other_branch,
+                            }
+                            route_identity = {
+                                name: [_user_splice_frontier_identity(level, item)
+                                       for item in branch]
+                                for name, branch in branch_stages.items()
+                            }
+                            route_identity['alternate_input_branch'] = args.auto_splice_alt_branch
+                            route_references = {
+                                'primary': (main_seed, rejoin_candidates.get('primary')),
+                                'alternate': (alt_seed, rejoin_candidates.get('alternate')),
+                            }
                             protected = (input_path, output_path, replay_output_path,
                                          args.config, args.splice_config, source.levels_file_path,
                                          *alias_outputs.values(),
@@ -7048,30 +7129,116 @@ def main() -> None:
                                     raise ValueError(
                                         f"other-route checkpoint {destination} aliases a protected file")
 
+                            def write_route_metadata(path, meta_path, route):
+                                _atomic_write_text(meta_path, json.dumps({
+                                    'version': 2, 'route': route,
+                                    'identity': checkpoint_identity,
+                                    'route_identity': route_identity,
+                                    'movie_sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+                                }, sort_keys=True) + '\n')
+
+                            def legacy_route_verified(route, frames):
+                                # Old sidecars labelled the result of a join
+                                # search, not its actual replay provenance.
+                                # Before trusting one, require independent
+                                # evidence from this round's branch prefixes.
+                                # An unchanged divergent prefix is sufficient;
+                                # the historical seam itself may be faster.
+                                from nv14_user_splice import _replay_control_prefix
+                                other = 'primary' if route == 'alternate' else 'alternate'
+                                witnesses = (*reversed(branch_stages[route]), shared_rejoin)
+                                for witness in witnesses:
+                                    evaluator = EndpointEvaluator(stage_world(witness), witness.goal)
+                                    for reference in route_references[route]:
+                                        if reference is None:
+                                            continue
+                                        evaluation = evaluator.evaluate(_materialise_splice_tail(
+                                            reference, witness.goal.target_frame))
+                                        if not evaluation.feasible:
+                                            continue
+                                        through = evaluation.frame + witness.goal.survive_after_goal
+                                        if witness.goal.velocity_frames is not None:
+                                            through = max(through, witness.goal.velocity_frames[1])
+                                        prefix = _replay_control_prefix(reference, through)
+                                        if (_replay_control_prefix(frames, through) == prefix and
+                                                not any(_replay_control_prefix(foreign, through) == prefix
+                                                        for foreign in route_references[other]
+                                                        if foreign is not None)):
+                                            return True
+                                return False
+
+                            def load_route_movie(path):
+                                if path.suffix.lower() == '.ltm':
+                                    frames = LtmMovie.load(path).replay_frames
+                                else:
+                                    text = path.read_text(encoding='utf-8').strip()
+                                    try:
+                                        frames = decode_complex_replay(text).frames
+                                    except (ValueError, TypeError):
+                                        frames = decode_complex_replay(
+                                            parse_combined_level_replay(text).replay_string).frames
+                                return tuple(editable_frames(frames))
+
                             def read_routed_checkpoint(path, meta_path):
                                 if not path.is_file() or not meta_path.is_file():
                                     return None, None
                                 try:
                                     record = json.loads(meta_path.read_text(encoding='utf-8'))
-                                    if (record.get('version') != 1 or
+                                    if (not isinstance(record, dict) or
                                             record.get('identity') != checkpoint_identity or
                                             record.get('route') not in ('primary', 'alternate')):
                                         return None, None
-                                    if path.suffix.lower() == '.ltm':
-                                        frames = LtmMovie.load(path).replay_frames
-                                    else:
-                                        text = path.read_text(encoding='utf-8').strip()
-                                        try:
-                                            frames = decode_complex_replay(text).frames
-                                        except (ValueError, TypeError):
-                                            frames = decode_complex_replay(
-                                                parse_combined_level_replay(text).replay_string).frames
-                                    frames = tuple(editable_frames(frames))
-                                    if stage_rank(shared_rejoin, frames) is not None:
-                                        return record['route'], frames
+                                    version = record.get('version')
+                                    if version == 2:
+                                        if (record.get('route_identity') != route_identity or
+                                                record.get('movie_sha256') != hashlib.sha256(
+                                                    path.read_bytes()).hexdigest()):
+                                            return None, None
+                                    elif version != 1:
+                                        return None, None
+                                    frames = load_route_movie(path)
+                                    if stage_rank(shared_rejoin, frames) is None:
+                                        return None, None
+                                    route = record['route']
+                                    if version == 1:
+                                        if not legacy_route_verified(route, frames):
+                                            print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} "
+                                                  f"[auto:user-splice:route] ignoring unverified legacy "
+                                                  f"{route} label at {path}; its branch prefix "
+                                                  "could not be confirmed", flush=True)
+                                            return None, None
+                                        write_route_metadata(path, meta_path, route)
+                                    return route, frames
                                 except (OSError, UnicodeError, ValueError, TypeError, LtmError):
                                     pass
                                 return None, None
+
+                            def backup_unverified_route(*paths):
+                                # A legacy record can be perfectly readable and
+                                # still describe the wrong branch. Preserve its
+                                # files before a verified branch replaces it.
+                                for path in paths:
+                                    if path is None or not path.is_file():
+                                        continue
+                                    backup = path.with_name(path.name + '.unverified-route.bak')
+                                    if not backup.exists() and not any(
+                                            item is not None and _paths_alias(backup, item)
+                                            for item in (*protected, other_main, other_text,
+                                                         other_meta, main_meta, alt_main, alt_text, alt_meta)):
+                                        _atomic_write_binary(backup, path.read_bytes())
+                                        print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} "
+                                              "[auto:user-splice:route] preserved unverified route "
+                                              f"file at {backup}", flush=True)
+
+                            def recover_route_best(route, old_frames):
+                                # Retain the durable record on score ties and
+                                # floating-point noise, as for global records.
+                                current = rejoin_candidates.get(route)
+                                current_rank = stage_rank(shared_rejoin, current)
+                                old_rank = stage_rank(shared_rejoin, old_frames)
+                                if (current_rank is None or
+                                        not record_improves(current_rank, old_rank)):
+                                    rejoin_candidates[route] = old_frames
 
                             # Recover both legacy route-labelled files before
                             # choosing the independently best replay per route.
@@ -7079,21 +7246,20 @@ def main() -> None:
                                                (other_main, other_meta)):
                                 old_route, old_frames = read_routed_checkpoint(path, meta)
                                 if old_route is not None:
-                                    rejoin_candidates[old_route] = better_stage(
-                                        shared_rejoin, rejoin_candidates.get(old_route), old_frames)
+                                    recover_route_best(old_route, old_frames)
 
                             old_alt_route, old_alt_frames = read_routed_checkpoint(
                                 alt_main, alt_meta)
                             if old_alt_route == 'alternate':
-                                rejoin_candidates['alternate'] = better_stage(
-                                    shared_rejoin, rejoin_candidates.get('alternate'),
-                                    old_alt_frames)
+                                recover_route_best('alternate', old_alt_frames)
                             alternate_winner = rejoin_candidates.get('alternate')
                             if (alternate_winner is not None and
                                     (old_alt_route != 'alternate' or
                                      old_alt_frames != alternate_winner)):
                                 # Never let the current primary (or global stage
                                 # best) displace this independently ranked alt.
+                                if old_alt_route != 'alternate':
+                                    backup_unverified_route(alt_main, alt_text, alt_meta)
                                 _protect_unreadable_splice_output(alt_main, level_identifier=run_level_label)
                                 _protect_unreadable_splice_output(alt_text, level_identifier=run_level_label)
                                 alt_replay = encode_splice_replay(
@@ -7107,13 +7273,17 @@ def main() -> None:
                                         encode_complex_replay(loaded_alt.replay_frames) + '\n')
                                 else:
                                     _write_result(source, alt_main, alt_text, alt_replay)
-                                _atomic_write_text(alt_meta, json.dumps({
-                                    'version': 1, 'route': 'alternate',
-                                    'identity': checkpoint_identity,
-                                }, sort_keys=True) + '\n')
+                                write_route_metadata(alt_main, alt_meta, 'alternate')
                                 print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice:route] "
                                       f"{rejoin_name!r}: saved alternate route's "
                                       f"independent seam best at {alt_main}", flush=True)
+                            elif old_alt_route == 'alternate' and alt_text is not None:
+                                # A retained historical movie may have a missing
+                                # or stale companion. The movie is authoritative.
+                                packed = encode_complex_replay(old_alt_frames) + '\n'
+                                if (not alt_text.is_file() or
+                                        alt_text.read_bytes() != packed.encode('utf-8')):
+                                    _atomic_write_text(alt_text, packed)
 
                             ranked_routes = sorted(rejoin_candidates.items(),
                                                    key=lambda item: stage_rank(shared_rejoin, item[1]))
@@ -7123,12 +7293,25 @@ def main() -> None:
                                 old_rank = stage_rank(shared_rejoin, old_saved)
                                 new_rank = stage_rank(shared_rejoin, preferred)
                                 if record_improves(new_rank, old_rank):
+                                    # The last phase was the alternate rejoin.
+                                    # Restore post-goal inputs from the route
+                                    # that actually won, not that last phase.
+                                    checkpoint_suffix_source[0] = (
+                                        tuple(editable_frames(alt_branch_frames))
+                                        if preferred_route == 'alternate' and alt_branch_frames is not None
+                                        else original_checkpoint_inputs)
                                     save_stage_best(rejoin_name, preferred)
-                                if record_improves(new_rank, old_rank) or old_saved == preferred:
-                                    _atomic_write_text(main_meta, json.dumps({
-                                        'version': 1, 'route': preferred_route,
-                                        'identity': checkpoint_identity,
-                                    }, sort_keys=True) + '\n')
+                                    write_route_metadata(main_path, main_meta, preferred_route)
+                                elif old_saved == preferred and main_path.is_file():
+                                    # saved_stage_seed can read the TXT/alias
+                                    # rather than main_path. Do not label an
+                                    # unrelated movie with that replay's route.
+                                    try:
+                                        stored_main = load_route_movie(main_path)
+                                    except (OSError, UnicodeError, ValueError, TypeError, LtmError):
+                                        stored_main = None
+                                    if stored_main == preferred:
+                                        write_route_metadata(main_path, main_meta, preferred_route)
                                 if (len(ranked_routes) > 1 and
                                         ranked_routes[1][1] != preferred):
                                     slower_route, slower = ranked_routes[1]
@@ -7138,6 +7321,8 @@ def main() -> None:
                                     old_route, old_other = read_routed_checkpoint(
                                         other_main, other_meta)
                                     if (old_route != slower_route or old_other != slower):
+                                        if old_route is None:
+                                            backup_unverified_route(other_main, other_text, other_meta)
                                         _protect_unreadable_splice_output(other_main, level_identifier=run_level_label)
                                         _protect_unreadable_splice_output(other_text, level_identifier=run_level_label)
                                         slower_replay = encode_splice_replay(slower)
@@ -7150,10 +7335,7 @@ def main() -> None:
                                                 encode_complex_replay(loaded.replay_frames) + '\n')
                                         else:
                                             _write_result(source, other_main, other_text, slower_replay)
-                                        _atomic_write_text(other_meta, json.dumps({
-                                            'version': 1, 'route': slower_route,
-                                            'identity': checkpoint_identity,
-                                        }, sort_keys=True) + '\n')
+                                        write_route_metadata(other_main, other_meta, slower_route)
                                     frontier_additions.append(tuple(editable_frames(slower)))
                                     print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice:route] {rejoin_name!r}: "
                                           f"retained {slower_route} branch at {other_main} "

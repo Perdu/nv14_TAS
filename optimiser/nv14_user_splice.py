@@ -1343,6 +1343,7 @@ def optimise_user_splices(
                 "start_from_stage_bests": start_from_stage_bests,
                 "use_current_run": use_current_run,
                 "single_input_seed": single_input_seed,
+                **({"seed_from_saved_final": False} if not seed_from_saved_final else {}),
                 "reference_sha256": hashlib.sha256(encode_complex_replay(reference).encode()).hexdigest() if reference is not None else None,
                 "merge_stage_bests": merge_stage_bests,
                 "start_at": start_at, "stop_at": stop_at,
@@ -1469,7 +1470,15 @@ def optimise_user_splices(
     # A previously saved completed best is also an authoritative source for
     # downstream stage checkpoints. Do this before the next search starts,
     # including after a restart from a slower input replay.
-    if not (summary_only or merge_only) and require_complete and best_rank is not None:
+    # An isolated route phase still compares completions against the shared
+    # historical record. But promoting that record here would add it to this
+    # phase's stage checkpoints/frontier (and hence its search seeds), even
+    # when seed_from_saved_final=False. In particular, a faster primary
+    # replay would then masquerade as the alternate rejoin winner. Only
+    # completions actually discovered from the phase's seeds may be promoted
+    # during an isolated search.
+    if (seed_from_saved_final and not (summary_only or merge_only) and
+            require_complete and best_rank is not None):
         promote_completed_checkpoints(best_output)
 
     if progress and not (summary_only or merge_only):
@@ -3380,6 +3389,7 @@ def optimise_user_splices(
                                 "start_from_stage_bests": start_from_stage_bests,
                                 "use_current_run": use_current_run,
                                 "single_input_seed": single_input_seed,
+                                **({"seed_from_saved_final": False} if not seed_from_saved_final else {}),
                                 "reference_sha256": hashlib.sha256(encode_complex_replay(reference).encode()).hexdigest() if reference is not None else None,
                                 "merge_stage_bests": merge_stage_bests,
                                 "start_at": start_at, "stop_at": stop_at,
