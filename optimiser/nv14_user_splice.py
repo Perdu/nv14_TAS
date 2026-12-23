@@ -19,7 +19,7 @@ import random
 import time
 
 from nv14_score import RECORD_SCORE_EPSILON, record_improves
-from nv14_auto import evaluate_replay_with_sentinel
+from nv14_auto import AutoEvaluation, evaluate_replay_with_sentinel
 from nv14_endpoint import EndpointGoal, EndpointEvaluator, EndpointEvaluation
 from nv14_engine import InputFrame, Level, StaticColliderKind, parse_level_string
 from nv14_random_splice import (RandomSpliceConfig, _control_preserved,
@@ -640,6 +640,7 @@ def optimise_user_splices(
     saved_stage_candidates: Mapping[str, Sequence[Sequence[InputFrame]]] | None = None,
     saved_stage_frontiers: Mapping[str, Sequence[Sequence[InputFrame]]] | None = None,
     saved_final_frames: Sequence[InputFrame] | None = None,
+    completion_route_references: Sequence[AutoEvaluation] = (),
     reporting_input_frames: Sequence[InputFrame] | None = None,
     reporting_stage_bodies: Mapping[str, Mapping[tuple[InputFrame, ...],
                                                  tuple[InputFrame, ...]]] | None = None,
@@ -820,7 +821,16 @@ def optimise_user_splices(
         for i, endpoint in enumerate(original_endpoints)
     ) if registered_workspace is not None else (None,) * len(stages))
 
-    def final_rank(frames, *, protect_source_controls=True):
+    def preserves_completion_controls(checked):
+        # Phase inputs can be partial checkpoint movies. In an interleaved
+        # route campaign also keep the original completed route contract,
+        # rather than dropping it when a later phase starts incomplete.
+        return ((not source_complete or _control_preserved(source_eval, checked))
+                and (not completion_route_references or any(
+                    _control_preserved(reference, checked)
+                    for reference in completion_route_references)))
+
+    def final_rank(frames):
         # The named goals are search hints, NOT finish requirements. Once a
         # completed replay is required, rank it by actual completion time and
         # exit proximity, independently of every named endpoint objective.
@@ -845,8 +855,7 @@ def optimise_user_splices(
                 completed = verify_trimmed_replay(level, frames[:length])
             except ValueError:
                 return None
-            if (protect_source_controls and source_complete and
-                    not _control_preserved(source_eval, completed)):
+            if not preserves_completion_controls(completed):
                 return None
             return (_completed_rank(completed, length),), tuple(frames[:length])
         return (original_endpoints[-1].evaluate(frames).objective_key,), tuple(frames)
@@ -924,25 +933,28 @@ def optimise_user_splices(
                 best_rank = rescored[0] if rescored is not None else None
                 best_output = rescored[1] if rescored is not None else source
             require_complete = True  # do not replace a completed movie with a partial one
-            # Historical best protection is independent of the current input's
-            # route controls. New proposals still have to preserve them.
-            # Trim recorder padding (including an explicit completion tick).
+            # Trim recorder padding, but apply the very same route-control
+            # safeguard to historical records as to newly discovered winners.
             saved_final = saved_final[:physical.finish_tick]
-            saved_rank = final_rank(saved_final, protect_source_controls=False)
+            saved_rank = final_rank(saved_final)
             if saved_rank is not None:
                 if best_rank is None or not record_improves(best_rank, saved_rank[0]):
                     best_rank, best_output = saved_rank
                 if progress:
                     progress("[auto:user-splice:resume] verified compatible saved final "
                              "replay; retained as the score baseline")
-            elif progress:
-                progress("[auto:user-splice:resume] saved completed replay fails "
-                         "canonical completion verification; "
-                         "retaining on disk until a new verified completion is found")
-        elif progress:
-            progress("[auto:user-splice:resume] saved final is not a verified "
-                     "completion; treating it as an obsolete search artifact, "
-                     "not a barrier to a new run")
+            else:
+                if progress:
+                    progress("[auto:user-splice:resume] saved completed replay fails "
+                             "canonical completion or source route-control verification; "
+                             "excluded from active record and seeds")
+                saved_final = None
+        else:
+            if progress:
+                progress("[auto:user-splice:resume] saved final is not a verified "
+                         "completion; treating it as an obsolete search artifact, "
+                         "not a barrier to a new run")
+            saved_final = None
     # Standalone Hybrid's 'end' checkpoint is another durable record, not
     # merely a score from this invocation. The main WIP can have been replaced
     # by a standalone search, or an earlier LTM reload can have lost its tail.
@@ -958,6 +970,11 @@ def optimise_user_splices(
             try:
                 checked = verify_trimmed_replay(level, body)
             except ValueError:
+                continue
+            if not preserves_completion_controls(checked):
+                if progress:
+                    progress("[auto:user-splice:resume] saved 'end' completion fails "
+                             "source route-control verification; excluded from recovery")
                 continue
             rank = (_completed_rank(checked, len(body)),)
             if not record_improves(rank, saved_rank[0] if saved_rank is not None else None):
@@ -1109,8 +1126,29 @@ def optimise_user_splices(
             stage_seed_trials[index][name] = prefix_id
             stage_seed_callback(stages[index].name, name, prefix_id)
 
+    # A completed archived movie must not bypass the route safeguard by
+    # re-entering through a stage file/frontier instead of saved_final_frames.
+    # Incomplete helper checkpoints are still independent search hints.
+    archive_route_cache = {}
+
+    def archived_route_eligible(frames):
+        if summary_only or (not source_complete and not completion_route_references):
+            return True
+        body = tuple(editable_frames(frames))
+        if body not in archive_route_cache:
+            checked = evaluate_replay_with_sentinel(level, body)
+            eligible = (not checked.valid or checked.finish_tick is None or
+                        preserves_completion_controls(checked))
+            archive_route_cache[body] = eligible
+        return archive_route_cache[body]
+
     for i, stage in enumerate(stages):
         for archived in (saved_stage_candidates or {}).get(stage.name, ()):
+            if not archived_route_eligible(archived):
+                if progress:
+                    progress(f"[auto:user-splice:resume] {stage.name!r}: ignored "
+                             "completed checkpoint failing source route controls")
+                continue
             # Saved movies may have been trimmed to an earlier finish.  Apply
             # the same implicit-neutral-tail convention as the active replay.
             replay = _materialise_splice_tail(archived, len(current) - 1)
@@ -1184,6 +1222,8 @@ def optimise_user_splices(
         pool: dict[tuple[InputFrame, ...], tuple] = {}
         for raw in (*((saved_stage_frontiers or {}).get(stage.name, ())),
                     *((saved_stage_candidates or {}).get(stage.name, ()))):
+            if not archived_route_eligible(raw):
+                continue
             replay = _materialise_splice_tail(raw, len(current) - 1)
             if stage_feasible(replay, i):
                 pool[replay] = original_endpoints[i].evaluate(replay).objective_key

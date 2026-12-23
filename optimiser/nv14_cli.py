@@ -24,6 +24,7 @@ from nv14_auto import (
     AUTO_REPAIR_SEARCH_ORDERS,
     GOLD_BONUS_TICKS,
     AutoCandidate,
+    AutoEvaluation,
     auto_candidate_outcome_key,
     AutoConfig,
     AutoProgress,
@@ -37,7 +38,8 @@ from nv14_auto_parallel import optimise_autonomous_campaign
 from nv14_auto_endpoint import (
     AutoEndpointConfig, endpoint_exit_edge_distance, optimise_auto_endpoint_campaign,
 )
-from nv14_random_splice import RandomSpliceConfig, optimise_random_splices
+from nv14_random_splice import (RandomSpliceConfig, optimise_random_splices,
+                                _control_preserved)
 from nv14_endpoint import EndpointGoal, RequiredJump, verify_endpoint
 from nv14_checkpoint import AutoCheckpointError, read_auto_checkpoint
 from nv14_endpoint import EARLIEST_OBJECTIVES, SECONDARY_OBJECTIVES, VELOCITY_OBJECTIVES
@@ -1382,8 +1384,63 @@ def _probe_auto_ltm_completion_tail(
     return canonical
 
 
+def _completed_route_references(
+    level: Level, route_inputs: Sequence[Sequence[InputFrame]],
+) -> tuple[AutoEvaluation, ...]:
+    """Use the original completed input's controls, not a mutable best seed.
+
+    An incomplete primary input has no completed-route contract, as before.
+    An explicitly configured second input may establish another allowed route.
+    """
+    references = []
+    for i, frames in enumerate(route_inputs):
+        body = tuple(editable_frames(frames))
+        checked = evaluate_replay_with_sentinel(level, body)
+        if checked.valid and checked.finish_tick == len(body):
+            references.append(checked)
+        elif i == 0:
+            return ()
+    return tuple(references)
+
+
+def _route_compatible(references: Sequence[AutoEvaluation], checked: AutoEvaluation) -> bool:
+    return not references or any(_control_preserved(ref, checked) for ref in references)
+
+
+def _route_completion_key(level: Level, frames, references=()):
+    """Rank only canonical, route-compatible full-run records."""
+    if frames is None:
+        return None
+    body = tuple(editable_frames(frames))
+    try:
+        checked = verify_trimmed_replay(level, body)
+    except ValueError:
+        return None
+    if not checked.valid or not _route_compatible(references, checked):
+        return None
+    return auto_candidate_outcome_key(
+        AutoCandidate((*body, InputFrame()), checked, "route-compatible completion"),
+        AUTO_OBJECTIVE_SPEEDRUN)
+
+
+def _backup_incompatible_route_files(*paths: Path | None) -> None:
+    """Keep incompatible historical records outside the active checkpoint names."""
+    for path in paths:
+        if path is None or not path.is_file():
+            continue
+        data = path.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        backup = path.with_name(f"{path.name}.incompatible-route.{digest}.bak")
+        if not backup.exists():
+            _atomic_write_binary(backup, data)
+            print(f"[auto:user-splice:resume] preserved route-incompatible record at {backup}",
+                  flush=True)
+
+
 def _recover_saved_completion(level: Level, frames, movie: LtmMovie | None,
-                              companion: Path | None) -> tuple[InputFrame, ...] | None:
+                              companion: Path | None, *,
+                              route_references: Sequence[AutoEvaluation] = (),
+                              on_incompatible: Callable[[], None] | None = None) -> tuple[InputFrame, ...] | None:
     """Recover a durable completion, not the LTM's inferred last held key.
 
     The companion is an independent output of the same campaign. Check its
@@ -1420,6 +1477,10 @@ def _recover_saved_completion(level: Level, frames, movie: LtmMovie | None,
         try:
             checked = verify_trimmed_replay(level, body)
         except ValueError:
+            continue
+        if not _route_compatible(route_references, checked):
+            if on_incompatible is not None:
+                on_incompatible()
             continue
         key = auto_candidate_outcome_key(
             AutoCandidate((*body, InputFrame()), checked, "saved completion"),
@@ -5301,6 +5362,7 @@ def _promote_verified_global_auto_splice_bests(
     level: Level, completed: tuple[InputFrame, ...], stages,
     saved_stage_candidates: Mapping[str, Sequence[tuple[InputFrame, ...]]],
     save_stage_best: Callable[[str, tuple[InputFrame, ...]], None],
+    *, route_references: Sequence[AutoEvaluation] = (),
 ) -> tuple[str, ...]:
     """Promote an already verified whole-run Auto winner to better stage records.
 
@@ -5322,6 +5384,7 @@ def _promote_verified_global_auto_splice_bests(
     workspace = _materialise_splice_tail(
         completed, max(stage.goal.target_frame for stage in stages))
     improved: list[str] = []
+    eligible = {}
     for stage in stages:
         evaluator = EndpointEvaluator(level, stage.goal)
         scored = evaluator.evaluate(workspace)
@@ -5329,6 +5392,14 @@ def _promote_verified_global_auto_splice_bests(
             continue
         old_best = None
         for existing in saved_stage_candidates.get(stage.name, ()):
+            if route_references:
+                body = tuple(editable_frames(existing))
+                if body not in eligible:
+                    checked = evaluate_replay_with_sentinel(level, body)
+                    eligible[body] = (not checked.valid or
+                                      _route_compatible(route_references, checked))
+                if not eligible[body]:
+                    continue
             old = evaluator.evaluate(_materialise_splice_tail(
                 existing, stage.goal.target_frame))
             if old.feasible and old.frame <= len(existing) and (
@@ -5349,6 +5420,7 @@ def _run_inter_round_multisplicer_auto(
     final_pass: bool = False,
     stages: Sequence["UserSpliceStage"] = (),
     stage_promotion: Callable[[tuple[InputFrame, ...]], Sequence[str]] | None = None,
+    route_inputs: Sequence[Sequence[InputFrame]] = (),
 ) -> tuple[InputFrame, ...] | None:
     """Polish the best *verified completed* replay between or after splice rounds.
 
@@ -5370,9 +5442,19 @@ def _run_inter_round_multisplicer_auto(
         return _timestamped_line(f"[auto:user-splice:{tag}] {detail}",
                                  level_identifier=level_identifier)
 
+    route_references = _completed_route_references(level, route_inputs)
+
+    incompatible_output = False
+
+    def preserve_incompatible_output():
+        nonlocal incompatible_output
+        if not incompatible_output:
+            _backup_incompatible_route_files(output_path, replay_output_path)
+            incompatible_output = True
+
     # Another stage or a previous round may have saved a completed winner.
     # Always inspect the exact saved replay as well as the in-memory seed.
-    options = list(candidates)
+    options = [(candidate, False) for candidate in candidates]
     if output_path.is_file():
         try:
             saved = _load_source(
@@ -5384,20 +5466,22 @@ def _run_inter_round_multisplicer_auto(
             if saved.ltm_movie is not None:
                 # Preserve neutral coasting ticks through completion, as in
                 # the standalone Auto saved-best reference reader.
-                options.append(_probe_auto_ltm_completion_tail(
-                    level, saved.ltm_movie))
+                options.append((_probe_auto_ltm_completion_tail(
+                    level, saved.ltm_movie), True))
             else:
-                options.append(decode_complex_replay(
-                    saved.combined.replay_string).frames)
+                options.append((decode_complex_replay(
+                    saved.combined.replay_string).frames, True))
         except (OSError, LtmError, ValueError, RuntimeError) as exc:
             print(message(f"ignoring unusable saved output: {exc}"), flush=True)
 
-    recovered = _recover_saved_completion(level, None, None, replay_output_path)
+    recovered = _recover_saved_completion(
+        level, None, None, replay_output_path, route_references=route_references,
+        on_incompatible=preserve_incompatible_output)
     if recovered is not None:
-        options.append(recovered)
+        options.append((recovered, True))
     best = None
     best_key = None
-    for candidate in options:
+    for candidate, from_disk in options:
         if candidate is None:
             continue
         body = tuple(editable_frames(candidate))
@@ -5411,15 +5495,26 @@ def _run_inter_round_multisplicer_auto(
             checked = verify_trimmed_replay(level, body)
         except (RuntimeError, ValueError):
             continue
+        if not _route_compatible(route_references, checked):
+            if from_disk:
+                preserve_incompatible_output()
+            print(message("ignored completed seed failing source route controls"), flush=True)
+            continue
         key = auto_candidate_outcome_key(
             AutoCandidate((*body, InputFrame()), checked, "inter-round-auto seed"),
             AUTO_OBJECTIVE_SPEEDRUN)
         if best_key is None or key < best_key:
             best, best_key = body, key
     if best is None:
-        print(message("skipped: no verified completed replay under full physics"),
+        print(message("skipped: no verified completed replay under full physics and route controls"),
               flush=True)
         return None
+
+    if incompatible_output:
+        _write_result(source, output_path, replay_output_path,
+                      encode_complex_replay(best))
+        print(message(f"restored route-compatible active completion ({len(best)} frames); "
+                      "not a new improvement"), flush=True)
 
     # Keep the whole-run search independent from a splice's editable window,
     # goal, and enemy override. Use standalone Auto settings, not endpoint Auto.
@@ -5485,6 +5580,9 @@ def _run_inter_round_multisplicer_auto(
         except ValueError as exc:
             print(message(f"discarded unverifiable Auto candidate: {exc}"),
                   flush=True)
+            return
+        if not _route_compatible(route_references, checked):
+            print(message("discarded Auto candidate failing source route controls"), flush=True)
             return
         key = auto_candidate_outcome_key(
             AutoCandidate((*packed, InputFrame()), checked, "verified inter-round-auto"),
@@ -6317,9 +6415,26 @@ def main() -> None:
                     _atomic_write_text(_user_splice_provenance_path(main),
                                        json.dumps(record, sort_keys=True) + "\n")
 
+                checked_historical_stages = set()
+
                 def save_stage_best(name: str, frames: tuple[InputFrame, ...],
                                     *, from_global_auto: bool = False) -> None:
                     main_path, packed_path = stage_outputs[name]
+                    # A readable but route-incompatible completed historical
+                    # checkpoint is not a valid active record. Preserve its
+                    # original movie and companion before replacing them.
+                    if completion_control_refs and name not in checked_historical_stages:
+                        checked_historical_stages.add(name)
+                        old_candidates = _load_user_splice_checkpoints(
+                            {name: (main_path, packed_path)}, output_path, replay_output_path,
+                            level_identifier=run_level_label).get(name, ())
+                        for old in old_candidates:
+                            evaluated = evaluate_replay_with_sentinel(level, old)
+                            if (evaluated.valid and evaluated.finish_tick is not None and
+                                    not _route_compatible(completion_control_refs, evaluated)):
+                                _backup_incompatible_route_files(
+                                    main_path, packed_path, alias_outputs.get(name))
+                                break
                     # Global Auto's input is a verified completed movie. Preserve
                     # its actual continuation, rather than restoring the original
                     # post-goal suffix from the stage-search input. Verify and
@@ -6375,7 +6490,8 @@ def main() -> None:
                     return _promote_verified_global_auto_splice_bests(
                         level, completed, all_stages, saved,
                         lambda name, movie: save_stage_best(
-                            name, movie, from_global_auto=True))
+                            name, movie, from_global_auto=True),
+                        route_references=completion_control_refs)
 
                 def save_hybrid_session_best(name: str, frames: tuple[InputFrame, ...]) -> None:
                     main_path, packed_path = hybrid_session_outputs[name]
@@ -6463,15 +6579,51 @@ def main() -> None:
                         if args.auto_ls_splice:
                             summary_frames = saved_final_frames
                             recorded_full_run_frames = recorded_final_frames
+                route_inputs = (tuple(editable_frames(replay.frames)),)
+                if alternate_stages and alt_branch_frames is not None:
+                    route_inputs += (alt_branch_frames,)
+                completion_control_refs = (() if args.auto_ls_splice else
+                                           _completed_route_references(level, route_inputs))
+                recovered = None
+                incompatible_saved_output = False
+
+                def preserve_incompatible_saved_output():
+                    nonlocal incompatible_saved_output
+                    if not incompatible_saved_output:
+                        _backup_incompatible_route_files(output_path, replay_output_path)
+                        incompatible_saved_output = True
+
                 if not args.auto_ls_splice:
                     recovered = _recover_saved_completion(
-                        level, saved_final_frames, saved_final_movie, replay_output_path)
+                        level, saved_final_frames, saved_final_movie, replay_output_path,
+                        route_references=completion_control_refs,
+                        on_incompatible=preserve_incompatible_saved_output)
                     if recovered is not None:
                         if recovered != saved_final_frames:
                             print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} "
                                   f"[auto:user-splice:resume] recovered verified saved "
                                   f"completion: {len(recovered)} frames", flush=True)
                         saved_final_frames = recovered
+                    if incompatible_saved_output:
+                        # A backup is not an active record. Repair the active
+                        # slot with the strongest compatible saved/input body,
+                        # without announcing a newly discovered improvement.
+                        compatible_inputs = _recover_saved_completion(
+                            level, route_inputs[0], None, None,
+                            route_references=completion_control_refs)
+                        input_key = _route_completion_key(level, compatible_inputs,
+                                                          completion_control_refs)
+                        saved_key = _route_completion_key(level, recovered,
+                                                          completion_control_refs)
+                        if input_key is not None and record_improves(input_key, saved_key):
+                            recovered = compatible_inputs
+                        if recovered is not None:
+                            _write_result(source, output_path, replay_output_path,
+                                          encode_complex_replay(recovered))
+                            saved_final_frames = recovered
+                            print(f"[auto:user-splice:resume] restored route-compatible "
+                                  f"active completion ({len(recovered)} frames); "
+                                  "not a new improvement", flush=True)
                 reference_frames = None
                 if args.auto_splice_reference is not None and not args.auto_ls_splice:
                     ref_path = args.auto_splice_reference
@@ -6646,7 +6798,7 @@ def main() -> None:
                         # Every segment has its own interrupted-backend state;
                         # one branch must never load another route's checkpoint.
                         input_completion = evaluate_replay_with_sentinel(level, replay.frames)
-                        completed_best = [saved_final_frames if saved_final_frames is not None else
+                        completed_best = [recovered if recovered is not None else
                                           tuple(editable_frames(replay.frames))
                                           if (input_completion.valid and
                                               input_completion.finish_tick == len(replay.frames))
@@ -6716,7 +6868,16 @@ def main() -> None:
                                 # A branch may have only a provisional endpoint
                                 # checkpoint. Never publish it as the final run.
                                 return
-                            verify_trimmed_replay(level, canonical)
+                            key = _route_completion_key(level, canonical, completion_control_refs)
+                            if key is None:
+                                return
+                            old_key = _route_completion_key(level, completed_best[0],
+                                                            completion_control_refs)
+                            if not record_improves(key, old_key):
+                                print(f"[auto:user-splice:route] branch-local completion "
+                                      "does not improve the shared full-run record; "
+                                      "shared output retained", flush=True)
+                                return
                             canonical = clean_ineffective_air_jumps(
                                 level, canonical, completed_run=True)
                             completed_best[0] = canonical
@@ -6818,6 +6979,7 @@ def main() -> None:
                                 saved_stage_candidates=loaded,
                                 saved_stage_frontiers=archive,
                                 saved_final_frames=completed_best[0],
+                                completion_route_references=completion_control_refs,
                                 reporting_input_frames=replay.frames,
                                 frontier_callback=(frontier_writer if frontier_writer is not None
                                                    else save_frontier),
@@ -6858,7 +7020,8 @@ def main() -> None:
                                 level_identifier=run_level_label,
                                 color=common_config.color, round_number=outer_round + 1,
                                 stages=all_stages,
-                                stage_promotion=promote_global_auto_splices)
+                                stage_promotion=promote_global_auto_splices,
+                                route_inputs=route_inputs)
                             if polished is None:
                                 return
 
@@ -6918,6 +7081,7 @@ def main() -> None:
                                 merge_repair_at_frame=args.auto_splice_merge_repair_at_frame,
                                 merge_retime_gains=retime_gains,
                                 saved_final_frames=completed_best[0],
+                                completion_route_references=completion_control_refs,
                                 saved_stage_provenance=_load_user_splice_provenance(stage_outputs),
                                 saved_stage_trials=_load_user_splice_seed_trials(stage_outputs),
                                 stage_provenance_callback=record_stage_provenance,
@@ -7395,11 +7559,59 @@ def main() -> None:
                                 color=common_config.color,
                                 round_number=splice_config.rounds, final_pass=True,
                                 stages=all_stages,
-                                stage_promotion=promote_global_auto_splices)
+                                stage_promotion=promote_global_auto_splices,
+                                route_inputs=route_inputs)
                         print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice] {phase_attempts} stage searches; "
                               f"{phase_evaluations} evaluations; "
                               f"{phase_improvements} verified improvements")
                         return
+
+                # Non-interleaved alternate routes still share one completed
+                # output. A branch-local route contract must not let a slower
+                # phase overwrite another explicitly allowed route's record.
+                shared_completed = [recovered]
+
+                def retain_shared_completion(frames):
+                    key = _route_completion_key(level, frames, completion_control_refs)
+                    old_key = _route_completion_key(level, shared_completed[0],
+                                                    completion_control_refs)
+                    if key is not None and record_improves(key, old_key):
+                        shared_completed[0] = tuple(editable_frames(frames))
+
+                def save_shared_final(frames):
+                    body = tuple(editable_frames(frames))
+                    key = _route_completion_key(level, body, completion_control_refs)
+                    old_key = _route_completion_key(level, shared_completed[0],
+                                                    completion_control_refs)
+                    if key is None:
+                        # Keep the checkpoint policy for genuinely partial
+                        # inputs, but never replace a verified completion.
+                        physical = evaluate_replay_with_sentinel(level, body)
+                        if (completion_control_refs or old_key is not None or
+                                physical.finish_tick is not None):
+                            return
+                    elif not record_improves(key, old_key):
+                        print("[auto:user-splice:route] branch-local completion does not "
+                              "improve the shared full-run record; shared output retained",
+                              flush=True)
+                        return
+                    _write_result(source, output_path, replay_output_path,
+                                  encode_named_final_replay(body))
+                    shared_completed[0] = body
+
+                def polish_between_splice_rounds(completed_round, frames):
+                    polished = _run_inter_round_multisplicer_auto(
+                        level, (frames, saved_final_frames, replay.frames,
+                                shared_completed[0] if alternate_stages else None),
+                        args=args, source=source, output_path=output_path,
+                        replay_output_path=replay_output_path,
+                        level_identifier=run_level_label,
+                        color=common_config.color, round_number=completed_round,
+                        stages=all_stages, stage_promotion=promote_global_auto_splices,
+                        route_inputs=route_inputs)
+                    if alternate_stages:
+                        retain_shared_completion(polished)
+                    return polished
 
                 result = optimise_user_splices(
                     level, summary_frames, stages, splice_config,
@@ -7431,9 +7643,10 @@ def main() -> None:
                     merge_repair_at_frame=args.auto_splice_merge_repair_at_frame,
                     merge_retime_gains=retime_gains,
                     summary_only=args.auto_ls_splice,
-                    best_callback=lambda frames: _write_result(
-                        source, output_path, replay_output_path,
-                        encode_named_final_replay(frames)),
+                    best_callback=(save_shared_final if alternate_stages else
+                                   lambda frames: _write_result(
+                                       source, output_path, replay_output_path,
+                                       encode_named_final_replay(frames))),
                     stage_best_callback=save_stage_best,
                     session_best_callback=(save_hybrid_session_best
                                            if hybrid_session_outputs else None),
@@ -7454,15 +7667,7 @@ def main() -> None:
                     backend_checkpoint_path=backend_round_path,
                     resume_outer_round=(0 if args.auto_ls_splice else completed_passes),
                     save_outer_round=(None if args.auto_ls_splice or merge_only else persist_outer_round),
-                    between_rounds=(
-                        (lambda completed_round, frames: _run_inter_round_multisplicer_auto(
-                            level, (frames, saved_final_frames, replay.frames),
-                            args=args, source=source, output_path=output_path,
-                            replay_output_path=replay_output_path,
-                            level_identifier=run_level_label,
-                            color=common_config.color, round_number=completed_round,
-                            stages=all_stages,
-                            stage_promotion=promote_global_auto_splices))
+                    between_rounds=(polish_between_splice_rounds
                         if _inter_round_multisplicer_auto_enabled(args) else None),
                     progress=lambda message: _print_user_splice_progress(
                         message, color=common_config.color,
@@ -7533,10 +7738,8 @@ def main() -> None:
                     alt_frontiers = ({} if args.auto_ls_splice else
                                      _load_user_splice_frontiers(
                                          level, alternate_branch, stage_outputs, level_identifier=run_level_label))
-                    primary_eval = evaluate_replay_with_sentinel(level, result.frames)
-                    alt_best = (result.frames if primary_eval.valid and
-                                primary_eval.finish_tick == len(result.frames)
-                                else saved_final_frames)
+                    retain_shared_completion(result.frames)
+                    alt_best = shared_completed[0]
                     # Distinct backend checkpoint names prevent an alternate
                     # route from loading an interrupted *primary* backend.
                     def alt_backend_path(name, backend):
@@ -7568,9 +7771,7 @@ def main() -> None:
                             merge_repair_at_frame=args.auto_splice_merge_repair_at_frame,
                             merge_retime_gains=retime_gains,
                             summary_only=args.auto_ls_splice,
-                            best_callback=lambda frames: _write_result(
-                                source, output_path, replay_output_path,
-                                encode_named_final_replay(frames)),
+                            best_callback=save_shared_final,
                             stage_best_callback=save_stage_best,
                             saved_stage_provenance=_load_user_splice_provenance(stage_outputs),
                             saved_stage_trials=_load_user_splice_seed_trials(stage_outputs),
@@ -7580,6 +7781,7 @@ def main() -> None:
                             reporting_stage_bodies=alt_reporting_bodies,
                             saved_stage_frontiers=alt_frontiers,
                             saved_final_frames=(None if args.auto_ls_splice else alt_best),
+                            completion_route_references=completion_control_refs,
                             reporting_input_frames=replay.frames,
                             reporting_distance_input_frames=recorded_summary_frames,
                             reporting_distance_full_run_frames=recorded_full_run_frames,
@@ -7596,11 +7798,10 @@ def main() -> None:
                     # Each route owns its stage objectives and frontier order.
                     # Never promote an incomplete alternate replay over a
                     # verified primary completed result.
-                    alt_eval = evaluate_replay_with_sentinel(level, alt_result.frames)
-                    if alt_eval.valid and alt_eval.finish_tick == len(alt_result.frames):
-                        chosen_frames = alt_result.frames
-                    else:
-                        chosen_frames = result.frames
+                    retain_shared_completion(alt_result.frames)
+                    chosen_frames = (shared_completed[0] if _route_completion_key(
+                        level, shared_completed[0], completion_control_refs) is not None
+                        else result.frames)
                     result = type(result)(
                         chosen_frames,
                         result.improvements + alt_result.improvements,
@@ -7621,7 +7822,8 @@ def main() -> None:
                         level_identifier=run_level_label, color=common_config.color,
                         round_number=splice_config.rounds, final_pass=True,
                         stages=all_stages,
-                        stage_promotion=promote_global_auto_splices)
+                        stage_promotion=promote_global_auto_splices,
+                        route_inputs=route_inputs)
                 if not result.improvements:
                     # The final global Auto pass may have published a new
                     # completed winner even when splice search found nothing.
