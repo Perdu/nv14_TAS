@@ -6,7 +6,7 @@ simulate-enemies = false
 objective = "earliest-arrival"
 target_region = "93:113,14:54"
 secondary_objective = "max-x"
-require-interaction = ["trapdoor:26"]
+require-interaction = ["trapdoor:30"]
 
 
 
