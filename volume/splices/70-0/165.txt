@@ -1,0 +1,11 @@
+[local]
+search = "population"
+target_frame = 175
+range = ":175"
+simulate-enemies = false
+target_region = "384:404,154:194"
+objective = "max-vx"
+require-interaction = ["switch"]
+velocity-frames = "158:166"
+
+
