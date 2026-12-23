@@ -508,18 +508,41 @@ def _stage_improvement_text(goal: EndpointGoal,
 
 
 def _replay_distance_to_door(level: Level, frames: Sequence[InputFrame]) -> float | None:
-    """Signed nearest exit-circle gap after the actual last input (no sentinel)."""
-    doors = [entry for entry in level.static_world.by_ref.values()
-             if entry.kind == StaticColliderKind.EXIT_DOOR]
+    """Raw-input gap before completion, or at the last input if incomplete.
+
+    An LTM or packed replay can include the completion tick and trailing
+    padding. Measure the position immediately before the first exit hit, and
+    use the actual completed door (not an unrelated nearer exit). Only probe
+    the neutral sentinel to identify a hit; do not measure its post-step state.
+    """
+    doors = {entry.state_index: entry for entry in level.static_world.by_ref.values()
+             if entry.kind == StaticColliderKind.EXIT_DOOR}
     if not frames or not doors:
         return None
     state = level.initial_state()
-    for frame in frames:
+    for frame in itertools.chain(frames, (InputFrame(),)):
+        player = state.player
+        x, y, radius = player.pos.x, player.pos.y, player.r
         state.step(frame, level.tiles)
-    player = state.player
-    gaps = [math.hypot(player.pos.x - door.x, player.pos.y - door.y)
-            - player.r - door.r for door in doors]
+        if state.static_state.level_complete:
+            door = doors.get(state.static_state.completed_exit_index)
+            if door is None:
+                return None
+            gap = math.hypot(x - door.x, y - door.y) - radius - door.r
+            return gap if math.isfinite(gap) else None
+    # The last pre-step point was the end of the actual recorded body.
+    gaps = [math.hypot(x - door.x, y - door.y) - radius - door.r
+            for door in doors.values()]
     return min(gaps) if all(math.isfinite(gap) for gap in gaps) else None
+
+
+def _scored_exit_gap_text(evaluation: EndpointEvaluation | None) -> str:
+    """Render the already verified min-exit-distance (not a raw-body replay)."""
+    if (evaluation is None or not evaluation.feasible or
+            evaluation.pre_finish_exit_distance is None or
+            not math.isfinite(evaluation.secondary_value)):
+        return "unavailable"
+    return f"{evaluation.secondary_value} px"
 
 
 def _stage_summary_text(goal: EndpointGoal, evaluation: EndpointEvaluation) -> str:
@@ -1162,7 +1185,8 @@ def optimise_user_splices(
                     score.objective_key < stage_checkpoint_evals[i].objective_key):
                 stage_checkpoints[i] = replay
                 stage_checkpoint_evals[i] = score
-                if summary_only and stage.name == "end":
+                if (summary_only and stage.name == "end" and
+                        stage.goal.secondary_objective != "min-exit-distance"):
                     body = tuple(archived)
                     stage_report_bodies[i] = (reporting_stage_bodies or {}).get(
                         stage.name, {}).get(body, body)
@@ -1727,12 +1751,16 @@ def optimise_user_splices(
             return
         progress(f"[auto:user-splice:summary] {label}: checkpoint propagation "
                  f"({sum(r is not None for r in stage_checkpoints)}/{len(stages)} saved)")
-        # This is a display-only metric, matching the demo archive's
-        # enemy-enabled, recorded-input simulation. Do not rank with it or
-        # add replay simulations to the active search/reporting loop.
+        # A scored exit goal already has the authoritative pre-finish gap.
+        # Only non-distance end goals need the independent raw-input
+        # diagnostic, which keeps the demo archive's enemy-enabled simulation.
+        # Neither path changes scoring or adds work during active search.
         distance_suffix = {}
-        end_indices = [i for i, stage in enumerate(stages) if stage.name == "end"]
-        if summary_only and end_indices:
+        raw_end_indices = [
+            i for i, stage in enumerate(stages)
+            if stage.name == "end" and stage.goal.secondary_objective != "min-exit-distance"
+        ]
+        if summary_only and raw_end_indices:
             distance_level = worlds.get(True)
             if distance_level is None and level.source_level_string is not None:
                 try:
@@ -1767,22 +1795,36 @@ def optimise_user_splices(
                         f"full run: {distance_text(full_body)}")
             if registered_comparison_frames is not None:
                 full_run += f", registered run: {distance_text(registered_comparison_frames)}"
-            for i in end_indices:
+            for i in raw_end_indices:
                 body = stage_report_bodies.get(i)
                 gap = distance_text(body) if body is not None else "unavailable"
-                distance_suffix[i] = (f"; distance to door (last input): {gap} "
+                distance_suffix[i] = (f"; distance to door (pre-finish or last input): {gap} "
                                       f"(enemies on; {full_run})")
         for i, stage in enumerate(stages):
             archived = stage_checkpoints[i]
             candidate = stage_checkpoint_evals[i]
+            scored_distance = (summary_only and stage.name == "end" and
+                               stage.goal.secondary_objective == "min-exit-distance")
+            row_distance = distance_suffix.get(i, "")
+            best_stage = None
+            if (archived is not None and candidate is not None) or scored_distance:
+                best_workspace = _materialise_splice_tail(best_output, len(current) - 1)
+                if best_rank is not None and stage_feasible(best_workspace, i):
+                    best_stage = original_endpoints[i].evaluate(best_workspace)
+            if scored_distance:
+                # The summary and its comparison values must refer to the
+                # same reached goal, target door and full-run physics world.
+                comparisons = (f"input run: {_scored_exit_gap_text(input_stage_evals[i])}, "
+                               f"full run: {_scored_exit_gap_text(best_stage)}")
+                if registered_comparison_frames is not None:
+                    comparisons += f", registered run: {_scored_exit_gap_text(registered_stage_evals[i])}"
+                enemies = "on" if level.simulate_enemies else "off"
+                row_distance = (f"; distance to door (pre-finish): {_scored_exit_gap_text(candidate)} "
+                                f"(enemies {enemies}; {comparisons})")
             if archived is None or candidate is None:
                 progress(f"[auto:user-splice:summary:empty] {stage.name!r}: "
-                         f"no saved stage gain{distance_suffix.get(i, '')}")
+                         f"no saved stage gain{row_distance}")
                 continue
-            best_stage = None
-            best_workspace = _materialise_splice_tail(best_output, len(current) - 1)
-            if best_rank is not None and stage_feasible(best_workspace, i):
-                best_stage = original_endpoints[i].evaluate(best_workspace)
             detail = _stage_summary_text(stage.goal, candidate)
             inheritance, exact_in_best = propagation_summary(i, archived, candidate)
             elapsed = section_duration(i, archived)
@@ -1802,7 +1844,7 @@ def optimise_user_splices(
                          f"{status}{inheritance}; "
                          f"splice: {detail}; {against}"
                          f"{reported_savings(i, candidate, archived)}"
-                         f"{distance_suffix.get(i, '')}")
+                         f"{row_distance}")
             else:
                 # Compare through the reached goal, not the configurable edit
                 # boundary: later splice searches legitimately change inputs
@@ -1814,7 +1856,7 @@ def optimise_user_splices(
                          f"splice: {detail}; full run: "
                          f"{_stage_summary_text(stage.goal, best_stage)}"
                          f"{reported_savings(i, candidate, archived)}"
-                         f"{distance_suffix.get(i, '')}")
+                         f"{row_distance}")
 
     report_checkpoint_summary("saved checkpoints" if summary_only else
                               "before merges" if merge_only else "startup")

@@ -305,7 +305,7 @@ def _local_saved_goal_paths(args, config_path: Path | None,
 _SUMMARY_FIELDS = re.compile(
     r"; (?=(?:propagation: |splice: |full run: |best run has no feasible checkpoint"
     r"|individual splice gain:|cumulative gain through this splice:"
-    r"|vs input run:|vs best run:|vs registered run:|distance to door \(last input\):))"
+    r"|vs input run:|vs best run:|vs registered run:|distance to door \((?:last input|pre-finish|pre-finish or last input)\):))"
 )
 _SUMMARY_ROW = re.compile(
     r"^(\[auto:user-splice:summary:(?:pending|propagated|dead-end|empty)\]) "
