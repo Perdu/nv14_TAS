@@ -38,6 +38,21 @@ def test_parallel_merge_matches_serial_checkpoint_and_completion_ranking():
     assert any('2 CPU worker(s)' in message for message in parallel_log)
     assert any('1 CPU worker(s)' in message for message in serial_log)
     assert any('done:' in message and 'attempted' in message for message in parallel_log)
+    for log in (serial_log, parallel_log):
+        import re
+        progress = [line for line in log if 'merge progress:' in line]
+        assert any('phase 1/2 propagation: 0/2 source stages completed (0.0%)' in line
+                   for line in progress)
+        assert any('phase 1/2 propagation: 2/2 source stages completed (100.0%)' in line
+                   for line in progress)
+        # 3 input groups, 3 earlier/later groups and 4 completed-suffix groups.
+        assert any('phase 2/2 direct graft: 0/10 stage groups completed (0.0%)' in line
+                   for line in progress)
+        assert '10/10 stage groups completed (100.0%)' in progress[-1]
+        percentages = [float(re.search(r'overall phase-weighted ([0-9.]+)%', line)[1])
+                       for line in progress]
+        assert percentages == sorted(percentages)
+        assert percentages[-1] == 100.0
 
 
 def test_parallel_merge_worker_override_rejects_invalid_values():

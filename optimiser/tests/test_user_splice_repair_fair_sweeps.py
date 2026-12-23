@@ -66,6 +66,10 @@ def test_repair_visits_all_pairs_before_deepening_any(monkeypatch):
     assert any('bridge scheduling: 2 independent pair(s); 2 physical seam centre(s); 3 sweep(s)' in x
                for x in messages)
     assert any('bridge repair done: 2 independent' in x for x in messages)
+    repair_progress = [line for line in messages if 'phase 3/3 bridge repair:' in line and 'seam sweeps' in line]
+    assert '0/6 seam sweeps completed (0.0%)' in repair_progress[0]
+    assert '6/6 seam sweeps completed (100.0%)' in repair_progress[-1]
+    assert 'overall phase-weighted 100.0%' in repair_progress[-1]
 
 
 def test_explicit_repair_frame_remains_fixed_across_sweeps(monkeypatch):

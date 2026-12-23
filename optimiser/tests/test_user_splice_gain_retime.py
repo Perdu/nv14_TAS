@@ -128,6 +128,9 @@ def test_standalone_retime_sweeps_saved_splices_without_backend_search(monkeypat
     assert called
     assert any(v['reference_arrival'] > v['prefix_arrival'] for _, _, v in called)
     assert any('gain-aware suffix retime:' in msg for msg in messages)
+    retime_progress = [line for line in messages if 'phase 3/3 gain retime:' in line]
+    assert retime_progress and 'overall phase-weighted 100.0%' in retime_progress[-1]
+    assert 'source stages completed (100.0%)' in retime_progress[-1]
     assert result.attempts == 0 and result.evaluations > 0
     assert evaluate_replay_with_sentinel(level, result.frames).valid
 

@@ -1894,10 +1894,38 @@ def optimise_user_splices(
         """
         nonlocal best_rank, best_output, current, improvements
         pairs = attempted = joined = upgraded = completed = input_attempted = section_attempted = 0
-        last_merge_progress = time.monotonic()
         report = ("[auto:user-splice:repair-only]" if merge_repair_only else
                   "[auto:user-splice:merge-only]" if merge_only else
                   f"[auto:user-splice:merge:{phase}]")
+        phase_names = ["propagation", "direct graft"]
+        if merge_retime_gains:
+            phase_names.append("gain retime")
+        if repair:
+            phase_names.append("bridge repair")
+        last_progress = (None, -1, 0.0)
+
+        def phase_progress(name, done, total, unit, *, fraction=0.0,
+                           detail="", force=False):
+            """Measured completed work within each phase; overall is phase-weighted."""
+            nonlocal last_progress
+            if progress is None:
+                return
+            phase_index = phase_names.index(name)
+            ratio = min(1.0, (done + fraction) / total) if total else 1.0
+            percent = 100.0 * ratio
+            overall = 100.0 * (phase_index + ratio) / len(phase_names)
+            now = time.monotonic()
+            bucket = int(percent // 10)
+            previous_name, previous_bucket, previous_time = last_progress
+            if not (force or name != previous_name or bucket > previous_bucket
+                    or now - previous_time >= 20.0):
+                return
+            last_progress = (name, bucket, now)
+            progress(f"{report} merge progress: phase {phase_index + 1}/{len(phase_names)} "
+                     f"{name}: {done}/{total} {unit} completed ({percent:.1f}%); "
+                     f"overall phase-weighted {overall:.1f}% (not time)"
+                     + (f"; {detail}" if detail else ""))
+
         if progress:
             progress(f"{report} grafting saved stage routes and current input; "
                      f"all earlier stages eligible (normal search lookback "
@@ -2144,26 +2172,30 @@ def optimise_user_splices(
                           else "no join satisfies its destination objective or completion")
                 progress(f"{report} {label}: rejected ({reason})")
 
-        def report_merge_progress(*, pending: int = 0) -> None:
-            nonlocal last_merge_progress
-            now = time.monotonic()
-            if progress is not None and now - last_merge_progress >= 20.0:
-                progress(f"{report} direct-graft progress: {attempted} pair(s) "
-                         f"attempted, {joined} joined, {upgraded} stage and "
-                         f"{completed} completed best(s) improved; "
-                         f"{pending} pair verification(s) pending")
-                last_merge_progress = now
+        direct_groups_done = 0
+        direct_groups_total = 0
 
-        def run_join_batch(jobs) -> None:
+        def run_join_batch(jobs, group_label) -> None:
             """Parallelise only a frozen independent batch of pair requests.
 
             Each batch is confined to a single source/destination stage group.
             Stage-frontier changes from accepted grafts therefore become
             visible before the next group is planned, just as in serial mode.
             """
+            nonlocal direct_groups_done
             plans = [plan for prefix, suffix, seam, later, label, required in jobs
                      if (plan := prepare_join(prefix, suffix, seam, later, label,
                                               require_suffix_completion=required)) is not None]
+            verified = 0
+
+            def report_batch():
+                phase_progress("direct graft", direct_groups_done, direct_groups_total,
+                               "stage groups", fraction=verified / len(plans) if plans else 0,
+                               detail=f"{group_label}: {verified}/{len(plans)} pair verifications "
+                                      f"committed; {len(plans)-verified} pending; "
+                                      f"{joined} joined, {upgraded} stage and {completed} completed best(s) improved")
+
+            report_batch()
             if executor is not None and len(plans) > 1:
                 futures = [executor.submit(
                     _verified_merge_join_worker, prefix, suffix, centres,
@@ -2175,16 +2207,26 @@ def optimise_user_splices(
                             grafts = future.result(timeout=10.0)
                             break
                         except FutureTimeout:
-                            report_merge_progress(pending=sum(not f.done() for f in futures))
+                            report_batch()
                     accept_join(plan, grafts)
-                    report_merge_progress(pending=sum(not f.done() for f in futures))
+                    verified += 1
+                    # The group itself is counted only after all its results
+                    # have been accepted in deterministic pair order.
+                    if verified < len(plans):
+                        report_batch()
             else:
                 for plan in plans:
                     prefix, suffix, _later, _label, required, min_frame, centres = plan
                     accept_join(plan, _verified_merge_join(
                         level, prefix, suffix, centres, config.lookback,
                         required, min_frame))
-                    report_merge_progress()
+                    verified += 1
+                    if verified < len(plans):
+                        report_batch()
+            direct_groups_done += 1
+            phase_progress("direct graft", direct_groups_done, direct_groups_total,
+                           "stage groups", detail=f"{group_label}: {verified}/{len(plans)} "
+                           "pair verifications committed", force=direct_groups_done == direct_groups_total)
 
         # Promote later checkpoints already achieved by a saved stage replay,
         # WITHOUT requiring a completed run or a new suffix graft. A saved 442
@@ -2194,7 +2236,9 @@ def optimise_user_splices(
         # to reach the destination; only canonical completions reach best_output.
         promoted_sources = promoted_checks = promoted_stages = 0
         promoted_seen: set[tuple[int, tuple[InputFrame, ...]]] = set()
-        for earlier in range(len(stages) - 1):
+        propagation_total = len(stages) - 1
+        phase_progress("propagation", 0, propagation_total, "source stages", force=True)
+        for earlier in range(propagation_total):
             # Freeze this source list: offering a later checkpoint can update
             # its frontier, but must not trigger a second pass on the same
             # physical replay under another source label.
@@ -2238,6 +2282,10 @@ def optimise_user_splices(
                             progress(f"{report} {source_name} -> {stages[later].name}: "
                                      "existing replay propagated to later checkpoint"
                                      f" (arrival frame {score.frame}){status}")
+            phase_progress("propagation", earlier + 1, propagation_total,
+                           "source stages", detail=f"through {stages[earlier].name}; "
+                           f"{promoted_checks} later checkpoints checked",
+                           force=earlier + 1 == propagation_total)
         if progress:
             progress(f"{report} existing replay propagation: "
                      f"{promoted_sources} saved source(s), "
@@ -2251,13 +2299,20 @@ def optimise_user_splices(
         # A manually edited positional replay is the first source, not a
         # fallback after all saved-splice pairings. First try to reconnect it
         # to the previous verified completion, independently of helper goals.
-        if saved_final is not None and saved_rank is not None:
+        have_saved_suffix = saved_final is not None and saved_rank is not None
+        n = len(stages)
+        # Groups are fixed by the stage order. Individual pair counts may
+        # change as earlier grafts update later archives, so do not estimate
+        # a global pair denominator from a stale snapshot.
+        direct_groups_total = n + n * (n - 1) // 2 + (n + 1 if have_saved_suffix else 0)
+        phase_progress("direct graft", 0, direct_groups_total, "stage groups", force=True)
+        if have_saved_suffix:
             jobs = [(input_prefix, saved_final, min(last_live, stage.end), None,
                      f"current input -> saved completed run (seam {min(last_live, stage.end)})", True)
                     for stage in stages]
             jobs.append((input_prefix, saved_final, last_live, None,
                          f"current input -> saved completed run (last live seam {last_live})", True))
-            run_join_batch(jobs)
+            run_join_batch(jobs, "current input -> saved completion")
 
         # Give the positional input a chance against BOTH the endpoint winner
         # and the independently archived section candidate at every stage.
@@ -2278,18 +2333,19 @@ def optimise_user_splices(
                 if last_live not in tried_seams:
                     jobs.append((input_prefix, suffix, last_live, later,
                                  f"current input -> {suffix_name} (last live seam {last_live})", False))
-            run_join_batch(jobs)
+            run_join_batch(jobs, f"current input -> {stage.name}")
 
         # Saved stage checkpoints and one independent archived candidate per
         # stage are also viable prefixes. Try the saved completed suffix before
         # spending work on other intermediate goals; these are best-effort
         # joins and do not become mandatory constraints.
-        if saved_final is not None and saved_rank is not None:
+        if have_saved_suffix:
             for earlier, stage in enumerate(stages):
                 run_join_batch([
                     (prefix, saved_final, stage.end, None,
                      f"{source_name} -> saved completed run (seam {stage.end})", True)
-                    for source_name, prefix in merge_routes(earlier)])
+                    for source_name, prefix in merge_routes(earlier)],
+                    f"{stage.name} -> saved completion")
 
         elif progress and merge_only:
             progress(f"{report} no verified saved completed replay for suffix grafting; "
@@ -2311,17 +2367,23 @@ def optimise_user_splices(
                                    "source checkpoint" if not prefixes else "destination checkpoint")
                         progress(f"{report} {stages[earlier].name} -> {stages[later].name}: "
                                  f"skipped (missing {missing})")
+                    direct_groups_done += 1
+                    phase_progress("direct graft", direct_groups_done, direct_groups_total,
+                                   "stage groups",
+                                   detail=f"{stages[earlier].name} -> {stages[later].name}: skipped",
+                                   force=direct_groups_done == direct_groups_total)
                     continue
                 run_join_batch([
                     (prefix, suffix, stages[earlier].end, later,
                      f"{source_name} -> {suffix_name}", False)
                     for source_name, prefix in prefixes
-                    for suffix_name, suffix in suffixes])
+                    for suffix_name, suffix in suffixes],
+                    f"{stages[earlier].name} -> {stages[later].name}")
 
         if merge_retime_gains:
-            run_gain_retime_pass(report, offer_candidate)
+            run_gain_retime_pass(report, offer_candidate, phase_progress)
         if repair:
-            run_bridge_repair_pass(report, offer_candidate)
+            run_bridge_repair_pass(report, offer_candidate, phase_progress)
         if progress:
             progress(f"{report} done: {pairs} pair(s) considered; "
                      f"{attempted} attempted; {joined} verified join(s); "
@@ -2331,7 +2393,7 @@ def optimise_user_splices(
                      f"{input_attempted} current-input graft attempt(s); "
                      f"{section_attempted} archived-alternative graft attempt(s)")
 
-    def run_gain_retime_pass(report: str, offer) -> None:
+    def run_gain_retime_pass(report: str, offer, phase_progress) -> None:
         """Cheap deterministic sweep before stochastic repair, with no pair cap.
 
         Scan every eligible saved earliest-arrival stage gain, unless --from
@@ -2361,11 +2423,11 @@ def optimise_user_splices(
                      "select a saved splice name instead")
         # Read from independent checkpoint/archive records. A later improved
         # completion should not turn an earlier saved source into itself.
-        for index, stage in enumerate(stages):
-            if merge_repair_from is not None and merge_repair_from != stage.name:
-                continue
-            if not stage.goal.is_earliest:
-                continue
+        eligible = [(index, stage) for index, stage in enumerate(stages)
+                    if stage.goal.is_earliest and
+                    (merge_repair_from is None or merge_repair_from == stage.name)]
+        phase_progress("gain retime", 0, len(eligible), "source stages", force=True)
+        for ordinal, (index, stage) in enumerate(eligible, 1):
             variants = []
             checkpoint = stage_checkpoints[index]
             if checkpoint is not None:
@@ -2424,6 +2486,9 @@ def optimise_user_splices(
                                      f"{proposals} proposal(s) checked/queued, "
                                      f"source {source_label} -> {destination}; "
                                      f"{time.monotonic() - retime_started:.1f}s elapsed")
+                        phase_progress("gain retime", ordinal - 1, len(eligible),
+                                       "source stages", detail=f"{source_label} -> {destination}; "
+                                       f"{proposals} proposals queued/checked")
                         # If a completed reference opened controls the new
                         # replay never activates, do not publish that shortcut.
                         checked = evaluate_replay_with_sentinel(level, proposal)
@@ -2457,6 +2522,9 @@ def optimise_user_splices(
                         progress(f"{report} retime {source_label} -> {destination}: "
                                  f"checkpoint {arrival.frame}, old {old.frame}, "
                                  f"gain {gain}f, {len(candidates)} tested")
+            phase_progress("gain retime", ordinal, len(eligible), "source stages",
+                           detail=f"through {stage.name}; {proposals} proposals checked",
+                           force=ordinal == len(eligible))
         if progress:
             progress(f"{report} gain-aware suffix retime: "
                      f"{pairs} gain/source-destination pair(s); "
@@ -2466,7 +2534,7 @@ def optimise_user_splices(
                      f"{skipped} unavailable/non-positive comparisons; "
                      "no stochastic repair budget consumed")
 
-    def run_bridge_repair_pass(report: str, offer) -> None:
+    def run_bridge_repair_pass(report: str, offer, phase_progress) -> None:
         """Repair independent saved-prefix routes without blocking on failures.
 
         Every prefix gets a first opportunity before any gets a second one.
@@ -2474,6 +2542,8 @@ def optimise_user_splices(
         or prevent a later/earlier independent gain from being propagated.
         """
         nonlocal evaluations, attempts
+        phase_progress("bridge repair", 0, 1, "planning steps",
+                       detail="selecting independent pairs and physical seam centres", force=True)
         # A verified in-memory best is a *score threshold*, not necessarily the
         # continuation to which the user wants to connect a manual edit.  In
         # particular a better completed positional input becomes best_output,
@@ -2762,6 +2832,9 @@ def optimise_user_splices(
                      f"{budget} per worker/target FOR EACH seam, not globally; "
                      f"targets {merge_repair_targets}; "
                      f"explicit seam {merge_repair_at_frame if merge_repair_at_frame is not None else 'automatic'}")
+        total_jobs = len(jobs) * total_sweeps
+        finished_jobs = 0
+        phase_progress("bridge repair", 0, total_jobs, "seam sweeps", force=True)
         for sweep_number in range(1, total_sweeps + 1):
             batch_iterations = min(chunk, budget - (sweep_number - 1) * chunk)
             if progress:
@@ -2771,6 +2844,9 @@ def optimise_user_splices(
             for job_number, (pair_number, seam_number, seam, protected_through) in enumerate(jobs, 1):
                 label, prefix, index, target_name, suffix, later, needs_completion = selected_pairs[pair_number - 1]
                 attempted_labels.add(label)
+                phase_progress("bridge repair", finished_jobs, total_jobs, "seam sweeps",
+                               detail=f"sweep {sweep_number}/{total_sweeps}, "
+                               f"{label} -> {target_name}, seam {seam}")
                 if progress and (merge_verbose or job_number == 1 or
                                  job_number == len(jobs) or
                                  job_number % max(1, len(jobs) // 8) == 0):
@@ -2810,6 +2886,10 @@ def optimise_user_splices(
                         progress(f"{report} bridge {label} -> {target_name}: "
                                  f"failed ({type(exc).__name__}: {exc}); "
                                  "continuing with independent repair pairs")
+                    finished_jobs += 1
+                    phase_progress("bridge repair", finished_jobs, total_jobs, "seam sweeps",
+                                   detail=f"{label} -> {target_name}: preflight rejected",
+                                   force=finished_jobs == total_jobs)
                     continue
                 search_calls += result.searches
                 repair_evals += result.evaluations
@@ -2849,6 +2929,11 @@ def optimise_user_splices(
                              f"{result.rejected_prefix} immutable-prefix violation(s); "
                              f"{result.searches} backend search(es), "
                              f"{result.evaluations} evaluations")
+                finished_jobs += 1
+                phase_progress("bridge repair", finished_jobs, total_jobs, "seam sweeps",
+                               detail=f"sweep {sweep_number}/{total_sweeps}, "
+                               f"{label} -> {target_name}, seam {seam}",
+                               force=finished_jobs == total_jobs)
         feasible_pairs = len(feasible_pair_keys)
         evaluations += repair_evals
         attempts += search_calls
