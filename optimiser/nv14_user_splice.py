@@ -1164,7 +1164,7 @@ def optimise_user_splices(
                     score.objective_key < stage_checkpoint_evals[i].objective_key):
                 stage_checkpoints[i] = replay
                 stage_checkpoint_evals[i] = score
-                if summary_only:
+                if summary_only and stage.name == "end":
                     body = tuple(archived)
                     stage_report_bodies[i] = (reporting_stage_bodies or {}).get(
                         stage.name, {}).get(body, body)
@@ -1733,7 +1733,8 @@ def optimise_user_splices(
         # enemy-enabled, recorded-input simulation. Do not rank with it or
         # add replay simulations to the active search/reporting loop.
         distance_suffix = {}
-        if summary_only:
+        end_indices = [i for i, stage in enumerate(stages) if stage.name == "end"]
+        if summary_only and end_indices:
             distance_level = worlds.get(True)
             if distance_level is None and level.source_level_string is not None:
                 try:
@@ -1762,19 +1763,23 @@ def optimise_user_splices(
                           else source_frames)
             full_body = (reporting_distance_full_run_frames
                          if reporting_distance_full_run_frames is not None else source_frames)
-            full_run = (f"input run: {distance_text(input_body)}; "
+            # Keep all full-run comparisons on the end splice's own line.
+            # Intermediate checkpoints need neither a distance nor a replay.
+            full_run = (f"input run: {distance_text(input_body)}, "
                         f"full run: {distance_text(full_body)}")
             if registered_comparison_frames is not None:
-                full_run += f"; registered run: {distance_text(registered_comparison_frames)}"
-            progress(f"[auto:user-splice:summary] distance to door (last input, enemies on): {full_run}")
-            distance_suffix = {i: "; distance to door (last input): " + distance_text(body)
-                               for i, body in stage_report_bodies.items()}
+                full_run += f", registered run: {distance_text(registered_comparison_frames)}"
+            for i in end_indices:
+                body = stage_report_bodies.get(i)
+                gap = distance_text(body) if body is not None else "unavailable"
+                distance_suffix[i] = (f"; distance to door (last input): {gap} "
+                                      f"(enemies on; {full_run})")
         for i, stage in enumerate(stages):
             archived = stage_checkpoints[i]
             candidate = stage_checkpoint_evals[i]
             if archived is None or candidate is None:
                 progress(f"[auto:user-splice:summary:empty] {stage.name!r}: "
-                         "no saved stage gain")
+                         f"no saved stage gain{distance_suffix.get(i, '')}")
                 continue
             best_stage = None
             best_workspace = _materialise_splice_tail(best_output, len(current) - 1)

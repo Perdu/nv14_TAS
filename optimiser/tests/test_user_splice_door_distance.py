@@ -48,20 +48,22 @@ def test_nearest_exit_and_no_exit():
     assert us._replay_distance_to_door(no_exit, frames) is None
 
 
-def test_cli_lists_exact_recorded_bodies_and_registered_distance(tmp_path, monkeypatch, capsys):
+def test_cli_lists_exact_recorded_bodies_and_registered_distance_only_at_end(tmp_path, monkeypatch, capsys):
     level, source, _saved, output, packed, argv = _setup(tmp_path)
     # Deliberately noncanonical trigger bits: the optimiser still scores
     # editable held inputs, but the display must match the recorded demo.
     raw_input = (InputFrame(right=True),) * 5 + (
         InputFrame(right=True, jump=True, jump_trigger=False),) * 24
-    raw_stage = raw_input[:9]  # shorter than target frame 10; scoring pads it
+    raw_early = raw_input[:7]
+    raw_end = raw_input[:9]  # shorter than target frame 10; scoring pads it
     raw_final = (InputFrame(right=True),) * 29
     input_path = tmp_path / 'source.txt'
     for path, frames in ((input_path, raw_input), (output, raw_final)):
         path.write_text(f'$test#author#{level.source_level_string}#'
                         f'{encode_complex_replay(frames, canonicalise_jump_triggers=False)}#\n')
-    (tmp_path / '97-1_230.txt').write_text(
-        encode_complex_replay(raw_stage, canonicalise_jump_triggers=False) + '\n')
+    for name, body in (('230', raw_early), ('end', raw_end)):
+        (tmp_path / f'97-1_{name}.txt').write_text(
+            encode_complex_replay(body, canonicalise_jump_triggers=False) + '\n')
     registered = (InputFrame(right=True),) * 28
     write_registered_run(registered_path(output), level_id=None,
                          level_string=level.source_level_string, branch=0, frames=registered)
@@ -72,10 +74,14 @@ def test_cli_lists_exact_recorded_bodies_and_registered_distance(tmp_path, monke
     text = capsys.readouterr().out
     # Explicit False bits on the recorded jump must not become derived True.
     # Frames without held jump have the same physics regardless of their bit.
-    assert f'input run: {reference_gap(level, raw_input)} px' in text
-    assert f'full run: {reference_gap(level, raw_final)} px' in text
-    assert f'registered run: {reference_gap(level, registered)} px' in text
-    assert f'\n  distance to door (last input): {reference_gap(level, raw_stage)} px' in text
+    before_end, end_row = text.split("] 'end':", 1)
+    assert "] '230':" in before_end
+    assert 'distance to door' not in before_end
+    assert text.count('distance to door') == 1
+    assert f'input run: {reference_gap(level, raw_input)} px' in end_row
+    assert f'full run: {reference_gap(level, raw_final)} px' in end_row
+    assert f'registered run: {reference_gap(level, registered)} px' in end_row
+    assert f'\n  distance to door (last input): {reference_gap(level, raw_end)} px' in end_row
     assert {p: p.read_bytes() for p in tmp_path.rglob('*') if p.is_file()} == before
 
 
@@ -84,7 +90,8 @@ def test_listing_distance_always_simulates_enemies_and_caches_equal_bodies(monke
     enabled = parse_level_string(_guarded_level(), simulate_enemies=True)
     frames = (InputFrame(right=True),) * 29
     assert reference_gap(enabled, frames) != reference_gap(level, frames)
-    stage = us.UserSpliceStage('early', EndpointGoal(2, 'min-x'), 0, 2)
+    stages = [us.UserSpliceStage(name, EndpointGoal(2, 'min-x'), 0, 2)
+              for name in ('early', 'end')]
     calls = []
     original = us._replay_distance_to_door
 
@@ -95,18 +102,50 @@ def test_listing_distance_always_simulates_enemies_and_caches_equal_bodies(monke
     monkeypatch.setattr(us, '_replay_distance_to_door', checked)
     messages = []
     us.optimise_user_splices(
+        level, frames, stages, RandomSpliceConfig(rounds=1, iterations=1),
+        completion_policy='checkpoint', summary_only=True, progress=messages.append,
+        saved_stage_candidates={'early': [frames[:2]], 'end': [frames]},
+        registered_comparison_frames=frames)
+    # Only the one distinct end/input/full/registered body is simulated.
+    assert calls == [True]
+    distance_rows = [m for m in messages if 'distance to door' in m]
+    assert len(distance_rows) == 1
+    assert "] 'end':" in distance_rows[0]
+    assert f'distance to door (last input): {reference_gap(enabled, frames)} px' in distance_rows[0]
+
+
+def test_listing_without_end_does_not_simulate_door_distance(monkeypatch):
+    level = _running_exit_level()
+    frames = (InputFrame(right=True),) * 29
+    stage = us.UserSpliceStage('early', EndpointGoal(2, 'min-x'), 0, 2)
+    monkeypatch.setattr(us, '_replay_distance_to_door',
+                        lambda *a: pytest.fail('distance simulated without end splice'))
+    messages = []
+    us.optimise_user_splices(
         level, frames, [stage], RandomSpliceConfig(rounds=1, iterations=1),
         completion_policy='checkpoint', summary_only=True, progress=messages.append,
-        saved_stage_candidates={'early': [frames]}, registered_comparison_frames=frames)
-    assert calls == [True]
-    assert any(f'distance to door (last input): {reference_gap(enabled, frames)} px' in m
-               for m in messages)
+        saved_stage_candidates={'early': [frames]})
+    assert not any('distance to door' in m for m in messages)
+
+
+def test_empty_end_shows_only_full_run_distances():
+    level = _running_exit_level()
+    frames = (InputFrame(right=True),) * 29
+    stage = us.UserSpliceStage('end', EndpointGoal(2, 'min-x'), 0, 2)
+    messages = []
+    us.optimise_user_splices(
+        level, frames, [stage], RandomSpliceConfig(rounds=1, iterations=1),
+        completion_policy='checkpoint', summary_only=True, progress=messages.append)
+    distance_rows = [m for m in messages if 'distance to door' in m]
+    assert len(distance_rows) == 1
+    assert "] 'end': no saved stage gain; distance to door (last input): unavailable" in distance_rows[0]
+    assert f'full run: {reference_gap(level, frames)} px' in distance_rows[0]
 
 
 def test_normal_search_does_not_run_door_distance(monkeypatch):
     level = _running_exit_level()
     frames = (InputFrame(right=True),) * 29
-    stage = us.UserSpliceStage('early', EndpointGoal(2, 'min-x'), 0, 2)
+    stage = us.UserSpliceStage('end', EndpointGoal(2, 'min-x'), 0, 2)
     monkeypatch.setattr(us, '_replay_distance_to_door',
                         lambda *a: pytest.fail('display metric entered normal search'))
     monkeypatch.setattr(us, '_search_stage', lambda *a, **kw: ((), 0, 0))

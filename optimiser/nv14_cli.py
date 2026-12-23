@@ -4740,7 +4740,7 @@ def _load_user_splice_checkpoints(
             canonical = tuple(editable_frames(frames))
             if canonical not in candidates:
                 candidates.append(canonical)
-                if reporting_bodies is not None:
+                if reporting_bodies is not None and name == "end":
                     # Retain exact packed trigger bits for display, without
                     # changing the normalised inputs used for search/scoring.
                     reporting_bodies.setdefault(name, {})[canonical] = tuple(frames)
