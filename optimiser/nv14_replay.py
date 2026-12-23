@@ -365,7 +365,8 @@ def valid_retime_mutations(
     return tuple(result)
 
 
-def _same_physics_trace(baseline, checked, *, body_length: int) -> bool:
+def _same_physics_trace(baseline, checked, *, body_length: int,
+                        preserve_boundary: bool = True) -> bool:
     """Compare physics and the live jump-edge state at the replay boundary.
 
     The evaluator appends an implicit neutral sentinel. Its final trace point
@@ -388,7 +389,7 @@ def _same_physics_trace(baseline, checked, *, body_length: int) -> bool:
             checked.pre_finish_exit_distance != baseline.pre_finish_exit_distance or
             len(checked.trace) != len(baseline.trace)):
         return False
-    if body_length:
+    if body_length and preserve_boundary:
         # Do not mistake the implicit neutral sentinel for the continuation
         # state of the serialized checkpoint. This is an exact native trace
         # tick, not an inferred value from the last input byte.
@@ -430,6 +431,7 @@ def identical_replay_physics(
 def clean_ineffective_air_jumps(
     level: Level, frames: Sequence[InputFrame], *,
     editable_ranges: Sequence[tuple[int, int]] | None = None,
+    completed_run: bool = False,
 ) -> tuple[InputFrame, ...]:
     """Remove verified no-op Shift holds without altering continuation state.
 
@@ -440,6 +442,11 @@ def clean_ineffective_air_jumps(
     Consequently a Shift hold ending at the replay boundary is left intact
     unless a verified equivalent edit can preserve that boundary state.
     Never change a pulse crossing a Local immutable boundary.
+
+    A terminal full-run export may opt out of the continuation guard using
+    completed_run=True, but only after proving completion on the implicit
+    neutral sentinel. An incomplete or untrimmed replay is returned unchanged
+    in that mode. The full trace and completion tie-break must still match.
     """
     from nv14_auto import evaluate_replay_with_sentinel
 
@@ -465,11 +472,13 @@ def clean_ineffective_air_jumps(
     baseline = evaluate_replay_with_sentinel(level, current)
     if baseline.unsupported or not baseline.trace:
         return current
+    if completed_run and (not baseline.valid or baseline.finish_tick != len(current)):
+        return current
 
     def same_run(candidate: Sequence[InputFrame]) -> bool:
         return _same_physics_trace(
             baseline, evaluate_replay_with_sentinel(level, candidate),
-            body_length=len(current),
+            body_length=len(current), preserve_boundary=not completed_run,
         )
 
     for start, end in pulses:

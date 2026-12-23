@@ -90,6 +90,7 @@ from nv14_replay import (
     RetimeMutation,
     apply_suffix_retime,
     changed_frame_indices,
+    clean_ineffective_air_jumps,
     decode_complex_replay,
     editable_frames,
     encode_complex_replay,
@@ -1441,6 +1442,28 @@ def _preserve_endpoint_post_goal_inputs(
         through = max(through, goal.velocity_frames[1])
     first_original = through + 1
     return tuple(candidate[:first_original]) + tuple(original[first_original:])
+
+
+def _clean_verified_endpoint_output(
+    level: Level, frames: Sequence[InputFrame], goal: EndpointGoal, evaluation,
+    *, editable_ranges: Sequence[tuple[int, int]], python_resimulate: bool = False,
+):
+    """Clean an exported endpoint without changing its score or continuation."""
+    original = tuple(editable_frames(frames))
+    # Endpoint checkpoints are not terminal movies. In particular, keep the
+    # user's input after an early arrival and all immutable range boundaries.
+    ranges = tuple((start, min(end, evaluation.frame))
+                   for start, end in editable_ranges if start <= evaluation.frame)
+    cleaned = clean_ineffective_air_jumps(level, original, editable_ranges=ranges)
+    if cleaned != original:
+        try:
+            checked = verify_endpoint(level, cleaned, goal, expected=evaluation,
+                                      python_resimulate=python_resimulate)
+        except ValueError:
+            pass  # The exact goal state may itself require the held-key bit.
+        else:
+            return cleaned, checked
+    return original, evaluation
 
 
 def _verify_packed_replay_for_output(
@@ -4782,7 +4805,10 @@ def _run_local_population(
                 raise _PostGoalPreservationError(
                     f"restored post-goal inputs fail endpoint verification: {exc}"
                 ) from exc
-        return replay_string, packed, evaluation
+        cleaned, evaluation = _clean_verified_endpoint_output(
+            level, packed, goal, evaluation, editable_ranges=ranges,
+            python_resimulate=config.python_resimulate)
+        return encode_complex_replay(cleaned), cleaned, evaluation
 
     def secondary_summary(evaluation) -> str:
         if config.secondary_objective is None or not evaluation.feasible:
@@ -5414,6 +5440,9 @@ def _run_inter_round_multisplicer_auto(
             AUTO_OBJECTIVE_SPEEDRUN)
         if key >= best_key:
             return
+        # Only clean verified winners, not the millions of search proposals.
+        # A completed movie has no live continuation after its sentinel.
+        packed = clean_ineffective_air_jumps(level, packed, completed_run=True)
         _write_result(source, output_path, replay_output_path,
                       encode_complex_replay(packed))
         previous_key = best_key
@@ -5881,7 +5910,7 @@ def main() -> None:
         auto_parent_frames.append(tuple(parent_retimed_frames))
 
     if args.mode == "auto" and args.auto_random_splice:
-        from nv14_replay import clean_ineffective_air_jumps, identical_replay_physics
+        from nv14_replay import identical_replay_physics
 
         def encode_splice_replay(frames):
             # Named splice continuations are cleaned against their own *scored*
@@ -5904,9 +5933,21 @@ def main() -> None:
                 checked = evaluate_replay_with_sentinel(level, frames)
                 if not checked.valid or checked.finish_tick is None:
                     return encode_complex_replay(frames)
+                if checked.finish_tick == len(frames):
+                    return encode_complex_replay(clean_ineffective_air_jumps(
+                        level, frames, completed_run=True))
                 last_editable = checked.finish_tick - 1
             return encode_complex_replay(clean_ineffective_air_jumps(
                 level, frames, editable_ranges=((0, last_editable),)))
+
+        def encode_named_final_replay(frames):
+            # Named stage/frontier outputs still use the protected prefix
+            # cleanup. Only the separate full-run output is terminal.
+            if (getattr(args, "_single_hybrid_mode", False) or
+                    args.auto_splice_single is not None or args.auto_splice_stop is not None):
+                return encode_splice_replay(frames)
+            return encode_complex_replay(clean_ineffective_air_jumps(
+                level, frames, completed_run=True))
 
         if (args.auto_splice_mode == "user" and not getattr(args, "_both_mode", False)
                 and _find_option_paths(sys.argv[1:], "--goal-config")):
@@ -6237,10 +6278,14 @@ def main() -> None:
                         else stage_checkpoint(name, frames))
                     _protect_unreadable_splice_output(main_path, level_identifier=run_level_label)
                     _protect_unreadable_splice_output(packed_path, level_identifier=run_level_label)
-                    if source.ltm_movie is not None and packed_path is not None:
+                    if (source.ltm_movie is not None and packed_path is not None
+                            and not from_global_auto):
                         # An LTM may regard trailing neutral ticks as implicit
-                        # post-roll. Save the plain replay as it will actually
-                        # load from the new movie, not as the search workspace.
+                        # post-roll. Save an ordinary checkpoint as it will
+                        # actually load from the movie, not as the workspace.
+                        # A verified Global Auto completion instead has an
+                        # exact known body length, even when Shift cleanup
+                        # turns its last inputs into neutral coasting ticks.
                         _write_result(source, main_path, None, replay_text)
                         loaded = LtmMovie.load(main_path)
                         try:
@@ -6580,9 +6625,11 @@ def main() -> None:
                                 # checkpoint. Never publish it as the final run.
                                 return
                             verify_trimmed_replay(level, canonical)
+                            canonical = clean_ineffective_air_jumps(
+                                level, canonical, completed_run=True)
                             completed_best[0] = canonical
                             _write_result(source, output_path, replay_output_path,
-                                          encode_splice_replay(canonical))
+                                          encode_complex_replay(canonical))
 
                         def run_route_phase(label, phase_stages, phase_input, *,
                                             checkpoints=None, frontiers=None,
@@ -7142,7 +7189,7 @@ def main() -> None:
                     summary_only=args.auto_ls_splice,
                     best_callback=lambda frames: _write_result(
                         source, output_path, replay_output_path,
-                        encode_splice_replay(frames)),
+                        encode_named_final_replay(frames)),
                     stage_best_callback=save_stage_best,
                     session_best_callback=(save_hybrid_session_best
                                            if hybrid_session_outputs else None),
@@ -7279,7 +7326,7 @@ def main() -> None:
                             summary_only=args.auto_ls_splice,
                             best_callback=lambda frames: _write_result(
                                 source, output_path, replay_output_path,
-                                encode_splice_replay(frames)),
+                                encode_named_final_replay(frames)),
                             stage_best_callback=save_stage_best,
                             saved_stage_provenance=_load_user_splice_provenance(stage_outputs),
                             saved_stage_trials=_load_user_splice_seed_trials(stage_outputs),
@@ -7608,7 +7655,12 @@ def main() -> None:
                 completed = evaluate_replay_with_sentinel(level, packed)
                 if not completed.valid or completed.finish_tick != len(packed):
                     raise ValueError("packed endpoint replay does not complete on its neutral sentinel")
-            return replay_text, packed, result
+            cleaned, result = _clean_verified_endpoint_output(
+                level, packed, goal, result,
+                editable_ranges=((endpoint_config.range_start,
+                    goal.target_frame if endpoint_config.range_end is None
+                    else endpoint_config.range_end),))
+            return encode_complex_replay(cleaned), cleaned, result
 
         def save_endpoint_best(candidate):
             nonlocal endpoint_checkpoints
@@ -7866,9 +7918,17 @@ def main() -> None:
             )
             checkpoint_count = 0
 
+            def clean_auto_output(frames):
+                # Explicit Auto ranges protect existing inputs as well as
+                # search mutations. A pulse crossing a boundary stays intact.
+                end = len(frames) - 1 if auto_config.range_end is None else auto_config.range_end
+                return clean_ineffective_air_jumps(
+                    level, frames, completed_run=True,
+                    editable_ranges=((auto_config.range_start, end),))
+
             def save_auto_best(candidate: AutoCandidate) -> None:
                 nonlocal checkpoint_count
-                checkpoint_frames = candidate.frames
+                checkpoint_frames = clean_auto_output(candidate.frames)
                 checkpoint_replay = encode_complex_replay(checkpoint_frames)
                 packed_frames = editable_frames(
                     decode_complex_replay(checkpoint_replay).frames
@@ -7954,7 +8014,7 @@ def main() -> None:
         except (RuntimeError, ValueError) as exc:
             raise SystemExit(str(exc)) from exc
 
-        optimised_frames = auto_result.frames
+        optimised_frames = clean_auto_output(auto_result.frames)
         replay_string = encode_complex_replay(optimised_frames)
 
         # Verify the actual serialized representation, including canonicalized
