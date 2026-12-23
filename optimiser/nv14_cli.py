@@ -423,6 +423,7 @@ def _format_user_splice_report(message: str, *, level_identifier: str | None) ->
         lines = [f"{tag}] {event};"]
         for item in re.split(
                 r"; (?=(?:verified completed frames|first eligible verified completion"
+                r"|checkpoint-ranked save|verified game completion frame:"
                 r"|verified pre-finish exit distance|stage-goal comparison|final-goal comparison|vs input run:|vs registered run:"
                 r"|vs previous best run:|new absolute stage best|absolute stage best unchanged))", details):
             lines.append(f"  {item};")

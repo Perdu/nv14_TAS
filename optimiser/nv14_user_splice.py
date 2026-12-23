@@ -881,6 +881,21 @@ def optimise_user_splices(
             return (_completed_rank(completed, length),), tuple(frames[:length])
         return (original_endpoints[-1].evaluate(frames).objective_key,), tuple(frames)
 
+    def reported_completion_frame(frames, rank) -> str:
+        """Describe actual physics completion, never the checkpoint body length.
+
+        Complete-policy ranks already carry a canonically verified finish tick.
+        A checkpoint-policy rank is an endpoint score, not a finish tick: its
+        saved replay can extend past the exit or never finish at all. Re-emulate
+        only published gains when reporting is enabled, not rejected candidates.
+        """
+        if require_complete:
+            return str(int(rank[0][0]))
+        physical = evaluate_replay_with_sentinel(level, frames)
+        if physical.valid and physical.finish_tick is not None:
+            return str(physical.finish_tick)
+        return "not reached" if physical.finish_tick is None else "not verified"
+
     def canonical_stage_input(
         frames: tuple[InputFrame, ...], index: int,
     ) -> tuple[InputFrame, ...]:
@@ -1057,8 +1072,11 @@ def optimise_user_splices(
             if not merge_only:
                 promote_completed_checkpoints(best_output, origin="verified merge")
             if progress:
+                completion = reported_completion_frame(best_output, best_rank)
+                detail = (f"complete at frame {completion}" if require_complete else
+                          f"checkpoint-ranked save; game completion frame: {completion}")
                 progress(f"[auto:user-splice:merge] {label}: verified reference "
-                         f"suffix propagated; complete at frame {len(best_output)}; saved")
+                         f"suffix propagated; {detail}; saved")
 
     stage_best: list[tuple | None] = []
     stage_best_evaluation: list[EndpointEvaluation | None] = []
@@ -2078,8 +2096,11 @@ def optimise_user_splices(
                 if not merge_only:
                     promote_completed_checkpoints(best_output, origin="verified merge")
                 if progress:
+                    completion = reported_completion_frame(best_output, best_rank)
+                    detail = (f"completed replay at {completion} frames" if require_complete else
+                              f"checkpoint replay; game completion frame: {completion}")
                     progress(f"[auto:user-splice:merge] {label}: improved verified "
-                             f"completed replay at {len(best_output)} frames; saved")
+                             f"{detail}; saved")
             return stage_ok, completion_ok
 
         def prepare_join(prefix: tuple[InputFrame, ...],
@@ -3512,11 +3533,18 @@ def optimise_user_splices(
                         promote_completed_checkpoints(
                             best_output, from_index=index + 1)
                         if progress:
-                            completed_text = (
-                                f"verified completed frames {len(previous_best_output)} "
-                                f"-> {len(best_output)}"
-                                if previous_best_rank is not None else
-                                f"first eligible verified completion at frame {len(best_output)}")
+                            new_finish = reported_completion_frame(best_output, candidate_rank)
+                            if previous_best_rank is not None:
+                                old_finish = reported_completion_frame(
+                                    previous_best_output, previous_best_rank)
+                                completed_text = f"verified game completion frame: {old_finish} -> {new_finish}"
+                            else:
+                                completed_text = (f"verified game completion frame: {new_finish} "
+                                                  "(no previous eligible result)")
+                            if not require_complete:
+                                completed_text = (
+                                    "checkpoint-ranked save (full-run completion not required); "
+                                    + completed_text)
                             if require_complete and previous_best_rank is not None:
                                 completed_text += (
                                     f"; verified pre-finish exit distance "
@@ -3533,7 +3561,8 @@ def optimise_user_splices(
                             ) if single_input_seed else ""
                             progress(f"[auto:user-splice] improved verified final replay "
                                      f"({stage.name}); {completed_text}; "
-                                     f"{'final-goal' if index == len(stages)-1 else 'stage-goal'} comparison (informational): "
+                                     f"{'final-goal' if index == len(stages)-1 else 'stage-goal'} comparison "
+                                     f"({'informational' if require_complete else 'checkpoint ranking'}): "
                                      f"{_stage_improvement_text(stage.goal, previous_final, evaluation)}; "
                                      f"{_stage_savings_text(stage.goal, evaluation, input_stage_evals[index], 'input run')}; "
                                      f"{previous_savings}{stage_status}; saved")
