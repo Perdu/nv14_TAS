@@ -3637,7 +3637,7 @@ def build_parser() -> argparse.ArgumentParser:
                              help="inclusive endpoint constraint on " + _axis)
     command.add_argument("--auto-require-interaction", "--require-interaction", modes=auto_modes,
                          action="append", default=[], metavar="SELECTOR",
-                         help="required persistent interaction at the endpoint")
+                         help="required persistent interaction at the endpoint (including trapdoor:INDEX or trapdoor:any)")
     command.add_argument("--auto-require-reference-interactions", "--require-reference-interactions", modes=auto_modes,
                          action="store_true", help="require the source's persistent interactions at target-frame")
     command.add_argument("--auto-avoid-interaction", "--avoid-interaction",
@@ -4151,7 +4151,8 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "local mode hard route-state requirement; repeatable selectors support "
             "gold:INDEX, gold:any, switch:INDEX, switch:any, "
-            "exit:INDEX.switch, locked testdoor:INDEX, and testdoor:any"
+            "exit:INDEX.switch, locked testdoor:INDEX, testdoor:any, "
+            "trapdoor:INDEX, and trapdoor:any"
         ),
     )
     command.add_argument(

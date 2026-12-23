@@ -159,3 +159,36 @@ def test_min_distance_uses_existing_squared_distance_score_and_exact_verificatio
 def test_invalid_goal_values_fail_before_search(kwargs):
     with pytest.raises(ValueError):
         EndpointGoal(**kwargs)
+
+
+def test_named_splice_requires_persistent_trapdoor_trigger(tmp_path):
+    from nv14_cli import parse_arguments, _load_named_splice_stages
+
+    # The requirement is tested in the same native and Python evaluators
+    # used by named Auto/Local/Hybrid searches, including load IDs above 64.
+    source = level("!".join(["0^500,500"] * 70 +
+                            ["9^115.05,100,0,1,20,20,0,0,0"]))
+    (tmp_path / "trap.txt").write_text(
+        '[local]\nobjective="max-x"\ntarget-frame=2\nrange="0:2"\n'
+        'require-interaction=["trapdoor:0"]\n')
+    args = parse_arguments([
+        "auto", "source.ltm", "--auto-splice-directory", str(tmp_path),
+        "--auto-splice-files", "trap", "--auto-splice-search", "hybrid",
+    ])
+    frames = right(3)
+    (stage,) = _load_named_splice_stages(source, frames, args, tmp_path, ("trap",))
+    (requirement,) = stage.goal.required_interactions
+    atom = requirement.alternatives[0]
+    assert atom.load_index > 64
+    evaluator = EndpointEvaluator(source, stage.goal)
+    reached = evaluator.evaluate(frames)
+    assert reached.feasible
+    assert reached.interaction_state[3] == 1 << atom.load_index
+    verify_endpoint(source, frames, stage.goal, expected=reached,
+                    python_resimulate=True)
+    missed_frames = (InputFrame(left=True),) * 3
+    missed = evaluator.evaluate(missed_frames)
+    assert not missed.feasible
+    assert missed.missing_interactions == frozenset((requirement,))
+    verify_endpoint(source, missed_frames, stage.goal, expected=missed,
+                    python_resimulate=True)

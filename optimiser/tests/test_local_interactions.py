@@ -9,6 +9,7 @@ from nv14_engine import (
     APP_NUM_GRIDCOLS,
     APP_NUM_GRIDROWS,
     InputFrame,
+    door_control_masks,
     TestDoor as DoorObject,
     parse_level_string,
 )
@@ -78,6 +79,20 @@ def test_interaction_selectors_use_stable_per_type_indices_and_aliases() -> None
     with pytest.raises(ValueError, match="trapdoor"):
         opt.resolve_interaction_requirement(level, "testdoor:1")
 
+    trap = opt.resolve_interaction_requirement(level, "trapdoor:1")
+    for selector in ("trapdoor", "trapdoor:any", "trapdoor:1.trigger"):
+        assert opt.resolve_interaction_requirement(level, selector).alternatives == trap.alternatives
+    assert trap.alternatives[0].kind == opt.INTERACTION_TRAPDOOR
+    for selector in ("trapdoor:0", "trapdoor:2"):
+        with pytest.raises(ValueError, match="not a trapdoor"):
+            opt.resolve_interaction_requirement(level, selector)
+
+    two_traps = make_level(objects + "!9^110,100,0,1,21,17,0,0,0")
+    assert [atom.type_index for atom in
+            opt.resolve_interaction_requirement(two_traps, "trapdoor:any").alternatives] == [1, 3]
+    with pytest.raises(ValueError, match="ambiguous"):
+        opt.resolve_interaction_requirement(two_traps, "trapdoor")
+
 
 def test_reference_requirements_preserve_exact_identities_but_allow_extras() -> None:
     level = make_level(
@@ -143,6 +158,11 @@ def test_reference_requirements_preserve_exact_identities_but_allow_extras() -> 
             lambda state: next(
                 obj for obj in state.objects if isinstance(obj, DoorObject)
             ).is_open,
+        ),
+        (
+            "9^84.95,100,0,1,20,20,0,0,0",
+            "trapdoor:0",
+            lambda state: door_control_masks(state)[1] != 0,
         ),
     ),
 )
@@ -359,7 +379,7 @@ def test_list_objects_advertises_supported_interaction_selectors() -> None:
     assert "interaction=switch:0 or exit:0.switch" in listing
     assert "interaction=testdoor:0" in listing
     assert "testdoor:1" in listing
-    assert "required interaction unsupported" in listing
+    assert "require-interaction=trapdoor:1" in listing
 
 
 def test_cli_require_interaction_writes_a_verified_replay(

@@ -861,7 +861,8 @@ def resolve_interaction_requirement(
 ) -> InteractionRequirement:
     """Resolve one persistent local-search interaction selector.
 
-    Supported selectors are gold, exit switches, and locked TestDoor switches.
+    Supported selectors are gold, exit switches, locked TestDoor switches,
+    and persistent trapdoor triggers.
     Exact selectors identify one stable per-type object index; ``:any`` creates
     one disjunctive requirement that is satisfied by any matching object.
     """
@@ -910,6 +911,36 @@ def resolve_interaction_requirement(
             kind=INTERACTION_EXIT_SWITCH,
             expected_params=4,
         )
+
+    if type_name == "trapdoor":
+        if anchor not in (None, "center", "trigger"):
+            raise ValueError("trapdoor interactions only support the .trigger anchor")
+        indexed_specs = _type_indexed_specs(level, OBJECT_TYPE_BY_NAME["testdoor"])
+        if not indexed_specs:
+            raise ValueError("level contains no testdoor objects")
+        if instance is not None and instance != "any":
+            requested_index = _parse_interaction_index(
+                instance, canonical_name="testdoor", count=len(indexed_specs)
+            )
+            type_index, spec = indexed_specs[requested_index]
+            return InteractionRequirement(
+                selector.strip(), (_trapdoor_atom(type_index, spec),)
+            )
+        alternatives = tuple(
+            _trapdoor_atom(type_index, spec)
+            for type_index, spec in indexed_specs
+            if len(spec.params) == 9 and bool(spec.params[3]) and not bool(spec.params[6])
+        )
+        if not alternatives:
+            raise ValueError("level contains no trapdoor triggers")
+        if instance is None and len(alternatives) != 1:
+            examples = ", ".join(f"trapdoor:{atom.type_index}" for atom in alternatives)
+            raise ValueError(
+                "required interaction 'trapdoor' is ambiguous: "
+                f"{len(alternatives)} trapdoor triggers found; use one of "
+                f"{examples} or trapdoor:any"
+            )
+        return InteractionRequirement(selector.strip(), alternatives)
 
     if type_name == "testdoor":
         if anchor not in (None, "center", "switch"):
@@ -962,7 +993,7 @@ def resolve_interaction_requirement(
 
     raise ValueError(
         f"unsupported required interaction type {type_name!r}; use gold, "
-        "switch (or exit:INDEX.switch), or a locked testdoor"
+        "switch (or exit:INDEX.switch), a locked testdoor, or trapdoor"
     )
 
 
@@ -1368,9 +1399,9 @@ def format_level_objects(level: Level) -> str:
                 lines.append(
                     f"{type_name}:{type_index}  trapdoor trigger="
                     f"({params[0]:g}, {params[1]:g})  "
-                    f"[avoid-interaction=testdoor:{type_index} or "
+                    f"[require-interaction=trapdoor:{type_index}; "
+                    f"avoid-interaction=testdoor:{type_index} or "
                     f"trapdoor:{type_index}; earliest-interaction=testdoor:{type_index}; "
-                    f"required interaction unsupported; "
                     f"load={spec.load_index}]"
                 )
             else:
