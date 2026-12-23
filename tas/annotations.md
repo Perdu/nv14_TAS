@@ -486,7 +486,7 @@ Branch 8: alt route 2
 Branch 7: faster beginning of branch 8
 
 # 11-0
-rerecords: 696
+rerecords: 754
 
 heightless cj coming down on the left was one frame slower
 
@@ -528,7 +528,7 @@ rerecords: 142
 kryX-orange's 0th is maxed, I only improved subpixel
 
 # 12-0
-rerecords: 3064
+rerecords: 3109
 
 The lpwj at the beginning + cj saves us a whooping 3f over jumping on the wall and jumping from the platform normally
 
@@ -539,7 +539,7 @@ If we jump 1f earlier after the last lp, we crash on the ceiling
 We can't get a better diagonal lp jump by slowing right before landing, except for the one the crashes us on the ceiling.
 
 # 12-1
-rerecords: 1135
+rerecords: 1203
 
 cj on the top bb is useless
 cj on third bb is useless
@@ -552,7 +552,9 @@ For the second switch, going down directly is faster than holding jump to get th
 We can't add 1 more jump before the door
 
 # 12-2
-rerecords: 834
+rerecords: 904
+
+Branch 9: faster beginning, stopped by the drone
 
 To go up, it doesn't work to:
 - go to the right and do wall and bb jump
@@ -1222,12 +1224,12 @@ rerecords: 167
 
 
 # 34-3
-rerecords: 1001
+rerecords: 1009
 
 Branch 9: alt ending with turnaround
 
 # 34-4
-rerecords: 2525
+rerecords: 2581
 
 
 
@@ -3080,7 +3082,7 @@ rerecords: 200
 Branch 8: Right-first route
 
 # 95-2
-rerecords: 283
+rerecords: 284
 
 
 
@@ -3225,4 +3227,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 283861
+# Total rerecords: 284167
