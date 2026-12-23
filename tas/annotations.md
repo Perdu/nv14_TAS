@@ -144,7 +144,7 @@ Somehow I can't reproduce the RTA jump... It's faster, but I can't reproduce it 
 That said, even if I reach the doorswitch faster, I struggle doing a score as good as the current TAS
 
 # 03-3
-rerecords: 2273
+rerecords: 2286
 
 Can't beat the drone in the beginning (except if jumping, but it's then slower)
 Going after the drone without jumping on the wall in the beginning is a bit slower (reaching platform on frame 273 instead of 267)
@@ -491,7 +491,7 @@ rerecords: 754
 heightless cj coming down on the left was one frame slower
 
 # 11-1
-rerecords: 2169
+rerecords: 2181
 
 I tried turning right in the very beginning before goign left but it wasn't really giving anything better. I land the fastest this way (and cj don't give a good enough angle)
 
@@ -505,7 +505,7 @@ Branch 7: original run with bwj
 Double cj on bb on the way up to the exit -> useless (branch 9) (overwritten)
 
 # 11-2
-rerecords: 872
+rerecords: 874
 
 We can do a bigger jump in the beginning and land on the next platform, but we don't get a good angle to get directly to the switch without touching the third platform (branch 8)
 
@@ -518,7 +518,7 @@ Branch 5: alt route with cj that doesn't work
 We can walljump after rcj on the way up but it's useless
 
 # 11-3
-rerecords: 672
+rerecords: 681
 
 
 
@@ -2268,7 +2268,7 @@ rerecords: 272
 
 
 # 67-0
-rerecords: 237
+rerecords: 256
 
 
 
@@ -2297,9 +2297,9 @@ rerecords: 0
 
 
 # 68-0
-rerecords: 324
+rerecords: 338
 
-
+Branch 9: inverted inputs
 
 # 68-1
 rerecords: 0
@@ -2351,7 +2351,7 @@ rerecords: 0
 
 
 # 70-0
-rerecords: 599
+rerecords: 615
 
 Stopping the jump at 147 and left input at 139 is *too fast*: we can't get the thwump corner jump
 
@@ -2428,7 +2428,7 @@ rerecords: 524
 
 
 # 72-0
-rerecords: 173
+rerecords: 204
 
 
 
@@ -2530,7 +2530,7 @@ rerecords: 0
 
 
 # 76-0
-rerecords: 971
+rerecords: 980
 
 Branch 9: ledge grab in the end
 
@@ -2618,7 +2618,7 @@ Not faster:
 Branch 9: For the end section, direct jump on the wall instead of double jump using the slope (with slower arrival)
 
 # 79-0
-rerecords: 0
+rerecords: 34
 
 
 
@@ -2702,9 +2702,9 @@ rerecords: 0
 
 
 # 82-0
-rerecords: 0
+rerecords: 60
 
-
+Branch 9: alt route attempt
 
 # 82-1
 rerecords: 0
@@ -3227,4 +3227,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 284167
+# Total rerecords: 284386
