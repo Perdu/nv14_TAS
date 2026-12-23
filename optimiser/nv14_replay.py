@@ -13,8 +13,12 @@ import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from nv14_engine import InputFrame, Level, SimulationState
+if TYPE_CHECKING:
+    from nv14_auto import AutoEvaluation
+
+from nv14_engine import InputFrame, Level, PlayerState, SimulationState
 
 
 @dataclass(slots=True)
@@ -400,6 +404,18 @@ def _same_physics_trace(baseline, checked, *, body_length: int,
         if (original_end is not None and
                 original_end.previous_jump_held != candidate_end.previous_jump_held):
             return False
+    # Compare native scalar rows directly when available. This is the same
+    # field-by-field comparison as CompactTracePoint, except for held-key
+    # history at column 11; avoid materialising and replacing two dataclasses
+    # per tick on each cleanup trial.
+    from nv14_auto import _NativeTraceView
+    if isinstance(baseline.trace, _NativeTraceView) and isinstance(checked.trace, _NativeTraceView):
+        first, second = baseline.trace.analysis, checked.trace.analysis
+        for index in range(len(baseline.trace)):
+            a, b = first.point_at(index), second.point_at(index)
+            if a[:11] != b[:11] or a[12:] != b[12:]:
+                return False
+        return True
     return all(replace(a, previous_jump_held=False) ==
                replace(b, previous_jump_held=False)
                for a, b in zip(baseline.trace, checked.trace))
@@ -448,11 +464,27 @@ def clean_ineffective_air_jumps(
     neutral sentinel. An incomplete or untrimmed replay is returned unchanged
     in that mode. The full trace and completion tie-break must still match.
     """
+    return _clean_shift_with_evaluation(
+        level, frames, editable_ranges=editable_ranges, completed_run=completed_run,
+    )[0]
+
+
+def _clean_shift_with_evaluation(
+    level: Level, frames: Sequence[InputFrame], *,
+    editable_ranges: Sequence[tuple[int, int]] | None = None,
+    completed_run: bool = False,
+    baseline: AutoEvaluation | None = None,
+) -> tuple[tuple[InputFrame, ...], AutoEvaluation | None]:
+    """Internal cleanup; reuse a trusted dense evaluation of these exact inputs.
+
+    Return the evaluation belonging to the returned body, not the dirty body's
+    jump-edge metadata. Auto uses this to avoid a second native simulation.
+    """
     from nv14_auto import evaluate_replay_with_sentinel
 
     current = tuple(editable_frames(frames))
     if not any(frame.jump for frame in current):
-        return current
+        return current, baseline
     pulses: list[tuple[int, int]] = []
     start = None
     for index, frame in enumerate((*current, InputFrame())):
@@ -467,19 +499,41 @@ def clean_ineffective_air_jumps(
                 pulses.append((start, end))
             start = None
     if not pulses:
-        return current
+        return current, baseline
 
-    baseline = evaluate_replay_with_sentinel(level, current)
+    if baseline is None:
+        baseline = evaluate_replay_with_sentinel(level, current)
     if baseline.unsupported or not baseline.trace:
-        return current
+        return current, baseline
     if completed_run and (not baseline.valid or baseline.finish_tick != len(current)):
-        return current
+        return current, baseline
 
-    def same_run(candidate: Sequence[InputFrame]) -> bool:
-        return _same_physics_trace(
-            baseline, evaluate_replay_with_sentinel(level, candidate),
-            body_length=len(current), preserve_boundary=not completed_run,
-        )
+    current_eval = baseline
+
+    def same_run(candidate: Sequence[InputFrame]) -> AutoEvaluation | None:
+        checked = evaluate_replay_with_sentinel(level, candidate)
+        if _same_physics_trace(
+            baseline, checked, body_length=len(current),
+            preserve_boundary=not completed_run,
+        ):
+            return checked
+        return None
+
+    # Most failed re-presses can be removed together. Prove the combined
+    # edit first, falling back to individual pulses if they interact.
+    if completed_run:
+        missed = [(start, end) for start, end in pulses
+                  if not any(start <= tick < end for tick in baseline.successful_jumps)]
+        if len(missed) > 1:
+            trial = list(current)
+            for start, end in missed:
+                for tick in range(start, end):
+                    old = trial[tick]
+                    trial[tick] = InputFrame(old.left, old.right, False, None)
+            checked = same_run(trial)
+            if checked is not None:
+                current, current_eval = tuple(trial), checked
+                pulses = [pulse for pulse in pulses if pulse not in missed]
 
     for start, end in pulses:
         def without_suffix(first: int) -> tuple[InputFrame, ...]:
@@ -492,27 +546,43 @@ def clean_ineffective_air_jumps(
         # A failed press (possibly against a wall or on the floor) may be a
         # complete no-op even when it was not classified as free-air. Let the
         # exact trace verification, not a position heuristic, decide.
-        whole = without_suffix(start)
-        if same_run(whole):
-            current = whole
-            continue
+        # A pulse containing a successful jump cannot be deleted in full:
+        # the successful jump at that tick must remain in the exact trace.
+        if not any(start <= tick < end for tick in baseline.successful_jumps):
+            whole = without_suffix(start)
+            checked = same_run(whole)
+            if checked is not None:
+                current, current_eval = whole, checked
+                continue
         if end - start == 1:
             continue
+        if completed_run:
+            # In a live completed body, a tick that ends in JUMPING cannot
+            # retain that state with Shift released: Think either launches
+            # from a trigger or needs the hold to remain in JUMPING. No
+            # collision/object callback enters JUMPING. Avoid a futile full
+            # replay of the common already-minimal jump hold. All actual
+            # removals still require the exact trace check below.
+            point = baseline.point(end - 1)
+            if point is not None and point.player_state == PlayerState.JUMPING:
+                continue
         # Preserve the useful leading part of a real jump while removing any
         # trailing held frames that no longer affect physics. Test one frame
         # first: if it matters, no longer suffix can be an exact trace match.
         tail = without_suffix(end - 1)
-        if not same_run(tail):
+        checked = same_run(tail)
+        if checked is None:
             continue
-        best = tail
+        best, best_eval = tail, checked
         lo, hi = start + 1, end - 1
         while lo < hi:
             mid = (lo + hi) // 2
             candidate = without_suffix(mid)
-            if same_run(candidate):
-                best = candidate
+            checked = same_run(candidate)
+            if checked is not None:
+                best, best_eval = candidate, checked
                 hi = mid
             else:
                 lo = mid + 1
-        current = best
-    return current
+        current, current_eval = best, best_eval
+    return current, current_eval

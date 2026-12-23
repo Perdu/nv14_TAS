@@ -19,6 +19,7 @@ import math
 import operator
 import random
 from bisect import bisect_left, bisect_right
+from collections import OrderedDict
 from collections.abc import Callable, Iterable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -29,6 +30,7 @@ from nv14_engine import (
 )
 from nv14_replay import (
     RetimeMutation,
+    _clean_shift_with_evaluation,
     apply_single_transition_retime,
     apply_suffix_retime,
     editable_frames,
@@ -9284,6 +9286,21 @@ def _prepare_autonomous_search(
             f"(last frame {workspace_body_length - 1})"
         )
 
+    # Canonicalise before deriving transition/retime/jump-pulse plans, not
+    # merely before writing the result. The source was already independently
+    # sentinel-verified above, so reuse its dense native trace.
+    cleaned_body, cleaned_eval = _clean_shift_with_evaluation(
+        level, source_body, editable_ranges=((config.range_start, range_end),),
+        completed_run=True, baseline=baseline_eval,
+    )
+    removed_shift_frames = sum(a.jump and not b.jump
+                               for a, b in zip(source_body, cleaned_body))
+    if removed_shift_frames:
+        assert cleaned_eval is not None
+        source_body = cleaned_body
+        baseline_eval = cleaned_eval
+        source_working = source_body + (NEUTRAL_INPUT,) * (extra_ticks + 1)
+
     source_replay_key = _frame_key(source_working)
     baseline = AutoCandidate(
         working_frames=source_working,
@@ -9305,6 +9322,10 @@ def _prepare_autonomous_search(
             f"({baseline_eval.gold_bonus_ticks} bonus ticks)"
         ),
     ]
+    if removed_shift_frames:
+        diagnostics.append(
+            f"source Shift cleanup: removed {removed_shift_frames} ineffective held frame(s) before search planning"
+        )
     if baseline_eval.route_control_events:
         diagnostics.append(
             "source route controls: "
@@ -9401,6 +9422,14 @@ class _AutonomousSearch:
         self.reference_tick = self.baseline_tick
         source_replay_key = _candidate_replay_key(self.baseline)
         self.seen: set[bytes] = {source_replay_key}
+        # Only selected completed parents are cleaned. Remember both dirty
+        # and already-canonical keys in a bounded worker-local cache; ordinary
+        # macro proposals and incomplete repair frontiers stay untouched.
+        self._shift_cleanup_cache: OrderedDict[
+            bytes, tuple[tuple[InputFrame, ...], AutoEvaluation] | None
+        ] = OrderedDict([(source_replay_key, None)])
+        self._shift_cleanup_checks = 0
+        self._shift_cleanup_removed = 0
         self.diagnostics = list(prepared.diagnostics)
         self.rng = random.Random(config.seed)
         self.beam_jump_insertion_attempts = 0
@@ -9457,10 +9486,97 @@ class _AutonomousSearch:
             objective=self.config.objective,
         )
 
-    def _realign_candidate(self, candidate: AutoCandidate) -> AutoCandidate:
+    def _clean_search_parent(
+        self, candidate: AutoCandidate, *, realign: bool = True,
+        seed_hint: AutoBeamSeed | None = None,
+    ) -> AutoCandidate:
+        """Canonicalise a completed parent and its input-dependent metadata.
+
+        Incomplete candidates retain their missed edges for targeted repairs.
+        The highscore workspace and its fixed sentinel must stay the same size.
+        Only a completed body's editable pulses may be removed.
+        """
+        if not candidate.output_valid or candidate.finish_tick is None:
+            return candidate
+        key = _candidate_replay_key(candidate)
+        cache = self._shift_cleanup_cache
+        if key in cache:
+            cleaned = cache[key]
+            cache.move_to_end(key)
+        else:
+            self._shift_cleanup_checks += 1
+            body = candidate.frames
+            frames, evaluation = _clean_shift_with_evaluation(
+                self.level, body,
+                editable_ranges=((self.config.range_start, self.range_end),),
+                completed_run=True, baseline=candidate.evaluation,
+            )
+            cleaned = None
+            if frames != body:
+                assert evaluation is not None
+                working = frames + candidate.working_frames[len(body):]
+                cleaned = (working, evaluation)
+                self._shift_cleanup_removed += sum(
+                    a.jump and not b.jump for a, b in zip(body, frames)
+                )
+                cache[_frame_key(working)] = None
+            cache[key] = cleaned
+            while len(cache) > max(8, min(64, 2 * self.config.beam_width)):
+                cache.popitem(last=False)
+        if cleaned is None:
+            return candidate
+        working, evaluation = cleaned
+        cleaned_key = _frame_key(working)
+        canonical = replace(
+            candidate, working_frames=working, evaluation=evaluation,
+            replay_key=cleaned_key, input_transitions=input_transition_frames(working[:-1]),
+            edit_count=_count_edits(self.source_working, working),
+        )
+        if seed_hint is None:
+            seed_hint = self.auxiliary_seed_hints.get(key)
+        if seed_hint is not None:
+            self.auxiliary_seed_hints.setdefault(cleaned_key, seed_hint)
+        if realign and candidate.alignment is not None:
+            canonical = self._realign_candidate(canonical, seed_hint=seed_hint)
+        # Do not let a subsequent ordinary proposal re-evaluate the exact
+        # canonical parent simply because its former dirty key was different.
+        self.seen.add(cleaned_key)
+        return canonical
+
+    def _clean_selected_parent(
+        self, parent: AutoCandidate, *, seed_hint: AutoBeamSeed | None = None,
+    ) -> AutoCandidate:
+        canonical = self._clean_search_parent(parent, seed_hint=seed_hint)
+        if canonical is not parent:
+            # Replace this lineage, or discard the dirty copy if an identical
+            # canonical replay is already in the beam. Keep the existing
+            # clean lineage in that case (in particular the original source).
+            key = _candidate_replay_key(parent)
+            clean_key = _candidate_replay_key(canonical)
+            already_present = any(
+                _candidate_replay_key(item) == clean_key for item in self.beam
+            )
+            if already_present:
+                self.beam = [item for item in self.beam
+                             if _candidate_replay_key(item) != key]
+            else:
+                self.beam = [canonical if item is parent else item
+                             for item in self.beam]
+            if key in self.active_auxiliary_seed_keys:
+                self.active_auxiliary_seed_keys = (
+                    (self.active_auxiliary_seed_keys - {key}) | {clean_key}
+                )
+            if self.best is parent:
+                self.best = canonical
+        return canonical
+
+    def _realign_candidate(
+        self, candidate: AutoCandidate, *, seed_hint: AutoBeamSeed | None = None,
+    ) -> AutoCandidate:
         """Align a retained lineage to the current reference epoch."""
         replay_key = _candidate_replay_key(candidate)
-        seed_hint = self.auxiliary_seed_hints.get(replay_key)
+        if seed_hint is None:
+            seed_hint = self.auxiliary_seed_hints.get(replay_key)
         alignment = (
             None
             if seed_hint is None
@@ -9822,6 +9938,10 @@ class _AutonomousSearch:
         if candidate.output_valid and self._better_than(
             evaluation, self.reference_eval
         ):
+            # A promoted reference is immediately used by repair/suffix
+            # planning, so clean it before advancing the epoch.
+            candidate = self._clean_search_parent(candidate, realign=False)
+            fixed, evaluation = candidate.working_frames, candidate.evaluation
             self.reference_working = fixed
             self.reference_eval = evaluation
             assert candidate.finish_tick is not None
@@ -9871,7 +9991,9 @@ class _AutonomousSearch:
         ):
             old_tick = self.best.finish_tick
             old_value = self._evaluation_value(self.best.evaluation)
+            candidate = self._clean_selected_parent(candidate, seed_hint=alignment_hint)
             self.best = candidate
+            evaluation = candidate.evaluation
             if self.config.objective == AUTO_OBJECTIVE_HIGHSCORE:
                 self.diagnostics.append(
                     f"{phase}: best score "
@@ -10040,6 +10162,7 @@ class _AutonomousSearch:
             key=lambda item: (item[0], item[1].gold_index),
         )
         bit = 1 << event.gold_index
+        candidate = self._clean_selected_parent(candidate)
         repair_identity = (_candidate_replay_key(candidate), bit)
         if repair_identity in self.gold_repair_seen:
             return None
@@ -11403,6 +11526,7 @@ class _AutonomousSearch:
                     for key in self.active_auxiliary_seed_keys
                     if key != parent_key
                 )
+            parent = self._clean_selected_parent(parent)
             kind = phase_iteration % 6
             if not self._run_beam_iteration(parent, kind):
                 continue
@@ -11466,6 +11590,7 @@ class _AutonomousSearch:
         verified: AutoEvaluation | None = None
         trimmed: tuple[InputFrame, ...] = ()
         for candidate in ranked_eligible:
+            candidate = self._clean_search_parent(candidate)
             proposed = candidate.frames
             try:
                 candidate_verification = verify_trimmed_replay(
@@ -11528,6 +11653,15 @@ class _AutonomousSearch:
             f"{self.counters['beam_strategic_repair_attempts']}; "
             f"queued frontiers {self.counters['repair_frontiers_queued']}"
         )
+        # These bounded completed elites may become sectional splice donors
+        # in the parallel coordinator. Clean them before their input plans
+        # are exported to another worker, not every candidate in _consider.
+        self.sectional_elites = [self._clean_search_parent(candidate)
+                                 for candidate in self.sectional_elites]
+        if self._shift_cleanup_removed:
+            self.diagnostics.append(
+                f"Auto parent Shift cleanup: removed {self._shift_cleanup_removed} ineffective held frame(s) across {self._shift_cleanup_checks} checked parent(s)"
+            )
         stats = AutoStats(**self.counters)
         return AutoResult(
             frames=trimmed,
