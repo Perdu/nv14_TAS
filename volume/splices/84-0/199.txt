@@ -7,3 +7,4 @@ simulate-enemies = false
 objective = "earliest-arrival"
 secondary_objective = "min-x"
 require-interaction = ["switch"]
+lookback = 3
