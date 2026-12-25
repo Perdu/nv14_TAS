@@ -8,5 +8,5 @@ target_region = "400:440,37:57"
 secondary_objective = "min-y"
 # require-interaction = ["testdoor:0"]
 lookback = 6
-
+vx-window = ":0"
 
