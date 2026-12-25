@@ -7,3 +7,4 @@ simulate-enemies = false
 objective = "earliest-arrival"
 secondary_objective = "max-y"
 require-interaction = ["testdoor:7"]
+lookback = 3
