@@ -1148,7 +1148,7 @@ rerecords: 409
 
 
 # 32-0
-rerecords: 687
+rerecords: 676
 
 
 
@@ -1820,7 +1820,7 @@ rerecords: 276
 
 
 # 52-2
-rerecords: 611
+rerecords: 576
 
 Branch 9: going inbetween the drones in the beginning
 Branch 8: alt ending, a bit slower
@@ -1828,7 +1828,6 @@ Branch 7: faster way to the switch I couldn't propagate back to the way down (be
 Branch 6: another alt ending
 Branch 5: another alt ending (simple jump on lp)
 Branch 4: different ending
-Branch 3: earlier switch but the turret gets in the way
 
 # 52-3
 rerecords: 0
@@ -1914,7 +1913,7 @@ Branch 8: faster beginning but failing at propagating gains because of the top d
 Branch 7: faster beginning, turnaround at switch 4
 
 # 55-1
-rerecords: 381
+rerecords: 361
 
 This level has so many possibilities, along with so many resync points. This could do level with a physic-based bruteforcer @todo
 
@@ -2006,7 +2005,7 @@ Branch 7: first manual TAS
 Branch 6: best upwards thwump push, unfortunately too good
 
 # 57-4
-rerecords: 130
+rerecords: 113
 
 Branch 9: triple bb
 Branch 8: using the bb in an unusual way
@@ -2725,7 +2724,7 @@ Branch 7: unoptimized with a rcj
 Branch 6: earlier run with no double bb bwj, better optimised after that
 
 # 82-4
-rerecords: 0
+rerecords: 5
 
 
 
@@ -2795,7 +2794,7 @@ rerecords: 148
 Branch 9: auto-optimiser route, jumping on all steps except step 2
 
 # 85-1
-rerecords: 0
+rerecords: 11
 
 
 
@@ -3227,4 +3226,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 284386
+# Total rerecords: 284319
