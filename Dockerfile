@@ -50,7 +50,7 @@ FROM debian:12 AS libtas-builder
     # 1.4.7
     # ARG LIBTAS_VERSION=2ec098bb7df0b5f560951f3224b41294c9fc3a87
     # old working version
-    ARG LIBTAS_VERSION=cb5b40c99e8bf3227477ad5066d781cbd082a4dc
+    ARG LIBTAS_VERSION=c10e59e7484833c8e3d7350a98c2f710e05cba6f
     # latest version (broken)
     # ARG LIBTAS_VERSION=85fbf57544352e4edcc7b1d46f62449f1d6d579c
     RUN cd /root/src && git clone https://github.com/Perdu/libTAS.git && cd /root/src/libTAS && git checkout $LIBTAS_VERSION
