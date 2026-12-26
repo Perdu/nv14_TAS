@@ -59,6 +59,7 @@ _TAS_MODES = {
 }
 _LEVEL = re.compile(r"\d+-\d+\Z")
 _STOP = "STOP"
+_SGR_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def _tas_arguments(command: str) -> list[str]:
@@ -381,12 +382,18 @@ def _run_command(command: str, cwd: Path, log: Path, grace: float) -> tuple[int,
         raise ValueError(f"trusted tas.py is missing or is a symlink: {script}")
     launch = [sys.executable, str(script), *argv]
     flags = (subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0)
+    # stdout/stderr are pipes in tas.py and every optimiser it launches.
+    # Forward the actual terminal status without changing subprocess I/O or
+    # overriding the optimiser's --no-color option / TOML settings.
+    terminal = sys.stdout.isatty()
+    env = os.environ.copy()
+    env["NV14_QUEUE_TTY"] = "1" if terminal else "0"
     with log.open("w", encoding="utf-8") as output:
         output.write(f"# tas.py arguments: {command}\n")
         output.write(f"# executable: {shlex.join(launch)}\n")
         output.flush()
         process = subprocess.Popen(
-            launch, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            launch, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", bufsize=1,
             start_new_session=(os.name != "nt"), creationflags=flags,
         )
@@ -394,10 +401,14 @@ def _run_command(command: str, cwd: Path, log: Path, grace: float) -> tuple[int,
         def tee():
             assert process.stdout is not None
             for line in process.stdout:
-                output.write(line)
+                # Keep recovery logs searchable and free of display styling.
+                # Preserve the original colours (including nested styles and
+                # multi-line reports) only on the interactive display.
+                plain = _SGR_ESCAPE.sub("", line)
+                output.write(plain)
                 output.flush()
                 try:
-                    sys.stdout.write(line)
+                    sys.stdout.write(line if terminal else plain)
                     sys.stdout.flush()
                 except OSError:
                     pass

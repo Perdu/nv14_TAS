@@ -136,8 +136,15 @@ def _timestamped_line(message: str, *, level_identifier: str | None = None) -> s
     return prefix + body
 
 
+def _use_color(color: bool, stream) -> bool:
+    # The queue tees both child streams through a pipe. Its environment flag
+    # reflects the real display terminal, while its log writer strips ANSI.
+    # An explicit --no-color (or color=false in TOML) still takes precedence.
+    return color and (stream.isatty() or os.environ.get("NV14_QUEUE_TTY") == "1")
+
+
 def _print_colored_line(message: str, *, color: bool, ansi_color: int) -> None:
-    if color and sys.stdout.isatty():
+    if _use_color(color, sys.stdout):
         print(f"\x1b[{ansi_color}m{message}\x1b[0m", flush=True)
     else:
         print(message, flush=True)
@@ -151,7 +158,7 @@ def _print_check_line(message: str, *, feasible: bool, color: bool,
     remain on stdout. The same color convention applies to both streams.
     """
     stream = sys.stderr if error else sys.stdout
-    if color and stream.isatty():
+    if _use_color(color, stream):
         code = 32 if feasible else 31
         print(f"\x1b[{code}m{message}\x1b[0m", file=stream, flush=True)
     else:
@@ -469,7 +476,7 @@ def _print_user_splice_progress(message: str, *, color: bool,
         elif message.startswith('[auto:hybrid:gain:absolute]'):
             base = 32
         formatted = _timestamped_line(formatted, level_identifier=level_identifier)
-        if color and sys.stdout.isatty():
+        if _use_color(color, sys.stdout):
             styled = _highlight_user_splice_report(formatted, base_color=base)
             styled = _colorize_splice_gain_comparisons(
                 styled, base_color=base,
@@ -506,7 +513,7 @@ def _print_user_splice_progress(message: str, *, color: bool,
         printer(_timestamped_line(message, level_identifier=level_identifier), color=color)
     else:
         line = _timestamped_line(message, level_identifier=level_identifier)
-        if color and sys.stdout.isatty() and message.startswith('[auto:user-splice:summary:'):
+        if _use_color(color, sys.stdout) and message.startswith('[auto:user-splice:summary:'):
             line = _colorize_splice_gain_comparisons(
                 line, base_color=None,
                 end_splice=_is_end_splice_gain_report(message))
