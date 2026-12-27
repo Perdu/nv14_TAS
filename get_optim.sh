@@ -49,44 +49,38 @@ echo "Searching for level $LEVEL"
 
 TARGET_MOVIE="/home/n_levels/$LEVEL.ltm"
 CONTAINER=""
-CONTROL_SOCKET=""
+CONTROL_SOCKET="/tmp/libtas-control/control.sock"
 
 # Find a running libTAS instance with the matching movie argument.
 while IFS= read -r name; do
+    if docker exec "$name" sh -c '
+        [ -S "$2" ] || exit 1
 
-    result=$(docker exec "$name" sh -c '
-        for p in /proc/[0-9]*; do
-            args=$(tr "\000" "\n" 2>/dev/null < "$p/cmdline") || continue
+        for p in /proc/[0-9]*/cmdline; do
+            args=$(tr "\000" "\n" 2>/dev/null < "$p") || continue
             exe=$(printf "%s\n" "$args" | head -n 1)
 
             [ "${exe##*/}" = "libTAS" ] || continue
 
             if printf "%s\n" "$args" | grep -Fxq -- "$1"; then
-                sock=$(tr "\000" "\n" 2>/dev/null < "$p/environ" |
-                    sed -n "s/^LIBTAS_CONTROL_SOCKET=//p")
-
-                if [ -S "$sock" ]; then
-                    printf "%s\n" "$sock"
-                    exit 0
-                fi
+                exit 0
             fi
         done
-        exit 1
-    ' sh "$TARGET_MOVIE")
 
-    if [[ -n "$result" ]]; then
+        exit 1
+    ' sh "$TARGET_MOVIE" "$CONTROL_SOCKET"; then
+
         if [[ -n "$CONTAINER" ]]; then
             echo "Multiple instances found for $LEVEL" >&2
             exit 1
         fi
 
         CONTAINER="$name"
-        CONTROL_SOCKET="$result"
     fi
 done < <(docker ps --filter ancestor=libtas_n --format '{{.Names}}')
 
 if [[ -z "$CONTAINER" ]]; then
-    echo "No libTAS instance with a control socket found for $LEVEL" >&2
+    echo "No libTAS instance found for $LEVEL" >&2
     exit 1
 fi
 
