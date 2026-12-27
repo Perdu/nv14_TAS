@@ -2,6 +2,7 @@
 search = "population"
 target_frame = 190
 range = "22:190"
+# range = "80:127"
 simulate-enemies = false
 objective = "earliest-interaction"
 target-object = "switch"
