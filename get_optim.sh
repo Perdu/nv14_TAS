@@ -102,17 +102,48 @@ for line in sys.stdin:
     if not line:
         continue
 
-    if line in ("|", "||", "|K|"):
-        frames.append({"keys": []})
-        continue
+    if not line.startswith("|") or not line.endswith("|"):
+        raise ValueError(f"Invalid frame: {line}")
 
-    match = re.fullmatch(r"\|K([0-9a-fA-F]+(?::[0-9a-fA-F]+)*)\|", line)
+    inputs = {"keys": []}
 
-    if not match:
-        raise ValueError(f"Unsupported input format: {line}")
+    for field in line.split("|"):
+        if not field:
+            continue
 
-    keys = [int(key, 16) for key in match[1].split(":")]
-    frames.append({"keys": keys})
+        if field.startswith("K"):
+            inputs["keys"] = [
+                int(key, 16)
+                for key in field[1:].split(":")
+                if key
+            ]
+
+        elif field.startswith("M"):
+            x, y, mode, buttons, wheel = field[1:].split(":")
+
+            mask = sum(
+                1 << i
+                for i, button in enumerate(buttons)
+                if button != "."
+            )
+
+            mouse = {
+                "x": int(x),
+                "y": int(y),
+                "mode": "relative" if mode == "R" else "absolute",
+                "buttons": mask,
+                "wheel": int(wheel)
+            }
+
+            # Omit neutral mouse inputs, since they are already
+            # the default when replacing a frame.
+            if field != "M0:0:A:.....:0":
+                inputs["mouse"] = mouse
+
+        else:
+            raise ValueError(f"Unsupported input field: {field}")
+
+    frames.append(inputs)
 
 if not frames:
     raise RuntimeError("No inputs to paste")
