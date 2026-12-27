@@ -1148,7 +1148,7 @@ rerecords: 409
 
 
 # 32-0
-rerecords: 676
+rerecords: 687
 
 
 
@@ -1820,7 +1820,7 @@ rerecords: 276
 
 
 # 52-2
-rerecords: 576
+rerecords: 611
 
 Branch 9: going inbetween the drones in the beginning
 Branch 8: alt ending, a bit slower
@@ -1828,6 +1828,7 @@ Branch 7: faster way to the switch I couldn't propagate back to the way down (be
 Branch 6: another alt ending
 Branch 5: another alt ending (simple jump on lp)
 Branch 4: different ending
+Branch 3: earlier switch but the turret gets in the way
 
 # 52-3
 rerecords: 0
@@ -1913,7 +1914,7 @@ Branch 8: faster beginning but failing at propagating gains because of the top d
 Branch 7: faster beginning, turnaround at switch 4
 
 # 55-1
-rerecords: 361
+rerecords: 381
 
 This level has so many possibilities, along with so many resync points. This could do level with a physic-based bruteforcer @todo
 
@@ -2005,7 +2006,7 @@ Branch 7: first manual TAS
 Branch 6: best upwards thwump push, unfortunately too good
 
 # 57-4
-rerecords: 113
+rerecords: 130
 
 Branch 9: triple bb
 Branch 8: using the bb in an unusual way
@@ -2350,7 +2351,7 @@ rerecords: 0
 
 
 # 70-0
-rerecords: 615
+rerecords: 651
 
 Stopping the jump at 147 and left input at 139 is *too fast*: we can't get the thwump corner jump
 
@@ -2509,7 +2510,7 @@ rerecords: 166
 
 
 # 75-1
-rerecords: 0
+rerecords: 16
 
 
 
@@ -2617,7 +2618,7 @@ Not faster:
 Branch 9: For the end section, direct jump on the wall instead of double jump using the slope (with slower arrival)
 
 # 79-0
-rerecords: 34
+rerecords: 48
 
 
 
@@ -2669,7 +2670,7 @@ rerecords: 0
 
 
 # 81-0
-rerecords: 0
+rerecords: 38
 
 
 
@@ -2701,14 +2702,14 @@ rerecords: 0
 
 
 # 82-0
-rerecords: 60
+rerecords: 62
 
 Branch 9: alt route attempt
 
 # 82-1
-rerecords: 0
+rerecords: 34
 
-
+Branch 9: going down by the right path
 
 # 82-2
 rerecords: 0
@@ -2754,7 +2755,7 @@ rerecords: 386
 
 
 # 84-0
-rerecords: 412
+rerecords: 427
 
 Branch 9: attempt at starting with a wj
 Branch 8: launch into orbit
@@ -2799,7 +2800,7 @@ rerecords: 11
 
 
 # 85-2
-rerecords: 516
+rerecords: 519
 
 
 
@@ -2809,14 +2810,15 @@ rerecords: 0
 
 
 # 85-4
-rerecords: 0
+rerecords: 25
 
 
 
 # 86-0
-rerecords: 0
+rerecords: 93
 
-
+Branch 9: bb bwj to get out of the main section
+Branch 8: bb bwj on the bb after that
 
 # 86-1
 rerecords: 0
@@ -3226,4 +3228,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 284319
+# Total rerecords: 284678
