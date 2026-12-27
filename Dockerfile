@@ -74,6 +74,8 @@ FROM debian:12-slim
     libqt5network5 \
     libqt5x11extras5 \
     liblua5.4-0 \
+  # sending commands to libTAS socket
+    python3 \
   # util
     xvfb
 
