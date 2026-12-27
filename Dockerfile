@@ -93,6 +93,8 @@ FROM debian:12-slim
     COPY external/libopenh264-2.4.1-linux64.7.so /root/.cache/ruffle/video/
     # Use the .sol file. Remove for encoding
     COPY volume/n_tas_lowscores.sol /root/.local/share/ruffle/SharedObjects/localhost/n_v14b_userdata.sol
+    RUN install -d -m 700 /tmp/libtas-control
+    ENV LIBTAS_CONTROL_SOCKET=/tmp/libtas-control/control.sock
 
   # run
     WORKDIR /home
