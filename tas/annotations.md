@@ -2510,9 +2510,9 @@ rerecords: 166
 
 
 # 75-1
-rerecords: 16
+rerecords: 110
 
-
+Branch 9: skipping drone 1
 
 # 75-2
 rerecords: 0
@@ -2670,7 +2670,7 @@ rerecords: 0
 
 
 # 81-0
-rerecords: 38
+rerecords: 62
 
 
 
@@ -2707,9 +2707,12 @@ rerecords: 62
 Branch 9: alt route attempt
 
 # 82-1
-rerecords: 34
+rerecords: 50
 
-Branch 9: going down by the right path
+Branch 9: going down the last section before the switch
+Branch 8: going up the last section before the switch
+
+Going down in the last section before the switch is pretty useless: there's a 1f faster path going up, but it fails to not get detected by the last drone
 
 # 82-2
 rerecords: 0
@@ -2805,9 +2808,9 @@ rerecords: 519
 
 
 # 85-3
-rerecords: 0
+rerecords: 19
 
-
+Branch 9: faster way to the top, but killed by gunner
 
 # 85-4
 rerecords: 25
@@ -2815,7 +2818,7 @@ rerecords: 25
 
 
 # 86-0
-rerecords: 93
+rerecords: 105
 
 Branch 9: bb bwj to get out of the main section
 Branch 8: bb bwj on the bb after that
@@ -2867,23 +2870,23 @@ rerecords: 75
 Branch 9: upper route on the way back, not taking the trapdoor switches
 
 # 88-0
-rerecords: 85
+rerecords: 88
 
 Doing a rj right of the doorswitch is slower. A wall jump as well
 A wall jump after going over the switch is slower as well
 
 # 88-1
-rerecords: 1362
+rerecords: 1370
 
 
 
 # 88-2
-rerecords: 1117
+rerecords: 1121
 
 
 
 # 88-3
-rerecords: 777
+rerecords: 778
 
 For the first locked door swith jumping on the right then jumping on the left was slower
 
@@ -2897,9 +2900,12 @@ rerecords: 1769
 
 
 # 89-0
-rerecords: 0
+rerecords: 109
 
-
+Branch 9: fast way to the left
+Branch 8: way left
+Branch 7: way up
+Branch 6: way left, then taking the way up on the way back
 
 # 89-1
 rerecords: 345
@@ -3083,7 +3089,7 @@ rerecords: 200
 Branch 8: Right-first route
 
 # 95-2
-rerecords: 284
+rerecords: 309
 
 
 
@@ -3228,4 +3234,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 284678
+# Total rerecords: 284993
