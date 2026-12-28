@@ -7,6 +7,7 @@ objective = "earliest-arrival"
 target_region = "721:761,439:459"
 secondary_objective = "max-y"
 require-interaction = ["switch"]
-
+no-drone-detection = "drone:1"
+no-drone-detection-frames = "325:332"
 
 
