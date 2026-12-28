@@ -2,7 +2,7 @@
 search = "population"
 target_frame = 571
 range = "471:571"
-simulate-enemies = false
+simulate-enemies = true
 objective = "earliest-interaction"
 target-object = "exit:0"
 secondary_objective = "min-exit-distance"
