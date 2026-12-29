@@ -898,9 +898,10 @@ def optimise_user_splices(
             return None
         evaluated = evaluate_replay_with_sentinel(level, frames)
         # A stage searched without enemies may reach its endpoint but die in
-        # the physical world when replayed. Never publish that dead replay as
-        # a final best, even in checkpoint completion policy.
-        if level.simulate_enemies and evaluated.dead_tick is not None:
+        # the physical world when replayed. Never publish a fatal death as
+        # a final best, even in checkpoint completion policy. A valid exit
+        # on the very same tick is a completion, not a failed replay.
+        if level.simulate_enemies and evaluated.fatal_death_tick is not None:
             return None
         if require_complete:
             if not evaluated.valid or evaluated.finish_tick is None:
@@ -1722,7 +1723,7 @@ def optimise_user_splices(
                 trace = propagation_traces[candidate]
                 propagation_scores[key] = (
                     value if value.feasible and
-                    (trace.dead_tick is None or trace.dead_tick > value.frame) and
+                    (trace.fatal_death_tick is None or trace.fatal_death_tick > value.frame) and
                     (trace.finish_tick is None or trace.finish_tick >= value.frame)
                     else None)
         return propagation_scores[key]
@@ -2082,10 +2083,11 @@ def optimise_user_splices(
             if stage_ok:
                 score = original_endpoints[later].evaluate(padded)
                 # Stage search may use simulate-enemies=false. The canonical
-                # full-physics trace must still be alive at this checkpoint;
-                # death *after* the goal is allowed for stage-only saves.
+                # full-physics trace must be alive or successfully completed
+                # at this checkpoint; death *after* the goal is allowed for
+                # stage-only saves.
                 physical = evaluate_replay_with_sentinel(level, padded)
-                if (physical.dead_tick is not None and physical.dead_tick <= score.frame or
+                if (physical.fatal_death_tick is not None and physical.fatal_death_tick <= score.frame or
                         physical.finish_tick is not None and physical.finish_tick < score.frame):
                     stage_ok = False
             if stage_ok:
@@ -2337,8 +2339,8 @@ def optimise_user_splices(
                     promoted_checks += 1
                     if not score.feasible:
                         continue
-                    if ((physical.dead_tick is not None and
-                         physical.dead_tick <= score.frame) or
+                    if ((physical.fatal_death_tick is not None and
+                         physical.fatal_death_tick <= score.frame) or
                         (physical.finish_tick is not None and
                          physical.finish_tick < score.frame)):
                         continue
@@ -2352,8 +2354,8 @@ def optimise_user_splices(
                     if after is not None and (before is None or record_improves(after.objective_key, before)):
                         promoted_stages += 1
                         if progress:
-                            status = (f"; source dies later at frame {physical.dead_tick}"
-                                      if physical.dead_tick is not None else "")
+                            status = (f"; source dies later at frame {physical.fatal_death_tick}"
+                                      if physical.fatal_death_tick is not None else "")
                             progress(f"{report} {source_name} -> {stages[later].name}: "
                                      "existing replay propagated to later checkpoint"
                                      f" (arrival frame {score.frame}){status}")

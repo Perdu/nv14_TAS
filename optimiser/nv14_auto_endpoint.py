@@ -460,15 +460,15 @@ def _endpoint_frontier(
     """Export a small, diverse survivor set for multi-stage route builders.
 
     Feasible alternatives and live infeasible near-misses are both useful for
-    subsequent waypoint searches.  Dead candidates and the original baseline
-    are not useful donors.  Ranking, deduplication, and the feasible/infeasible
+    subsequent waypoint searches.  Fatally dead candidates and the original
+    baseline are not useful donors.  Ranking, deduplication, and the feasible/infeasible
     reserve are exactly those of the active Hybrid beam.
     """
     if limit <= 0:
         return ()
     eligible = [entry for entry in beam.entries
                 if entry.identity != beam.source_key
-                and not entry.candidate.evaluation.dead]
+                and (entry.candidate.evaluation.feasible or not entry.candidate.evaluation.dead)]
     return tuple(entry.candidate for entry in
                  _select_ranked_endpoint_beam(eligible, min(limit, beam.width)))
 
@@ -1077,10 +1077,11 @@ def optimise_auto_endpoint(
             # cross-round inheritance can exploit either search phase.
             candidates = {
                 entry.identity: entry.candidate for entry in beam.entries
-                if entry.identity != original_key and not entry.candidate.evaluation.dead
+                if entry.identity != original_key and
+                (entry.candidate.evaluation.feasible or not entry.candidate.evaluation.dead)
             }
             for item in local_pool:
-                if item.input_key != original_key and not item.evaluation.dead:
+                if item.input_key != original_key and (item.evaluation.feasible or not item.evaluation.dead):
                     candidates.setdefault(
                         item.input_key, AutoEndpointCandidate(item.frames, item.evaluation),
                     )
@@ -1324,7 +1325,7 @@ def optimise_auto_endpoint_campaign(
                 continue
             seen.add(identity)
             result = evaluator.evaluate(frames)
-            if not result.dead:
+            if result.feasible or not result.dead:
                 donors.append(AutoEndpointCandidate(frames, result, False))
         source_key = _key(initial)
         ranked = sorted(_ranked_candidate(c, source_key) for c in donors)
@@ -1406,8 +1407,9 @@ def optimise_auto_endpoint_campaign(
             return
         for candidate in candidates:
             # Death *after* an earlier qualifying arrival is repairable at
-            # the next waypoint; only death at the measured endpoint is fatal.
-            if candidate.evaluation.dead:
+            # the next waypoint. Death at the measured endpoint is fatal
+            # unless the same tick is a feasible level completion.
+            if candidate.evaluation.dead and not candidate.evaluation.feasible:
                 continue
             identity = _key(candidate.frames)
             if identity == _key(initial):
@@ -1688,7 +1690,7 @@ def optimise_auto_endpoint_campaign(
                     carry[_key(best.frames)] = best
                 ranked = sorted(_ranked_candidate(c, _key(initial), key)
                                 for key, c in carry.items()
-                                if not c.evaluation.dead)
+                                if c.evaluation.feasible or not c.evaluation.dead)
                 chosen = _select_ranked_endpoint_beam(ranked, config.beam_width)
                 inherited_population = tuple(verified_survivor(entry.candidate)
                                              for entry in chosen)

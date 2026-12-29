@@ -518,6 +518,14 @@ class AutoEvaluation:
         return not terminal.dead or terminal.complete
 
     @property
+    def fatal_death_tick(self) -> int | None:
+        """Death that invalidates a run, not the physical flag on a valid win."""
+        if (self.dead_tick is not None and self.dead_tick == self.finish_tick
+                and self.valid):
+            return None
+        return self.dead_tick
+
+    @property
     def completed(self) -> bool:
         return self.finish_tick is not None
 

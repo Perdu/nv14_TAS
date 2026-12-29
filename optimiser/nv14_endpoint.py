@@ -458,6 +458,14 @@ class EndpointEvaluator:
                 "From the optimiser directory run "
                 "'python3 build_native.py --force-cython --force'."
             )
+        if endpoint_api < 8:
+            raise RuntimeError(
+                "endpoint search needs the native extension rebuilt for "
+                f"same-tick exit/death scoring (loaded endpoint API {endpoint_api}, needs 8; "
+                f"module: {getattr(native, '__file__', 'unknown')}). "
+                "From the optimiser directory run "
+                "'python3 build_native.py --force-cython --force'."
+            )
         self._source_key = native.population_input_key(self.source_frames)[0]
         self._descriptors = {int(item["load_index"]): item for item in self.level.object_descriptors()}
         self._has_doors = any(item["object_type"] == 9 for item in self._descriptors.values())
@@ -698,12 +706,15 @@ class EndpointEvaluator:
             xmin, xmax, ymin, ymax = goal.require_jump_region
             jump_distance = (math.hypot(max(xmin-x, x-xmax, 0.0), max(ymin-y, y-ymax, 0.0))
                              if finite else math.inf)
+        # The physical dead flag stays observable for verification, but
+        # completion on that very tick is a winning terminal state.
         dead = bool(player["dead"])
+        fatal_death = dead and completed < 0
         at_endpoint = ((arrival_eligible and goal.arrival_start <= frame <= goal.target_frame)
                        if goal.is_earliest else
                        (arrival_eligible and goal.velocity_frames[0] <= frame <= goal.velocity_frames[1])
                        if goal.velocity_frames is not None else frame == goal.target_frame)
-        feasible = bool(at_endpoint and finite and not dead and not missing and not violated and not missing_jump and not missing_drones and not missing_guards and not violated_drones and not pending_no_drone and not missing_region
+        feasible = bool(at_endpoint and finite and not fatal_death and not missing and not violated and not missing_jump and not missing_drones and not missing_guards and not violated_drones and not pending_no_drone and not missing_region
                         and error == 0.0 and region_distance == 0.0
                         and (goal.interaction_target is None or events))
         # The native state contains the position from immediately before this
@@ -745,7 +756,7 @@ class EndpointEvaluator:
                 xmin, xmax, ymin, ymax = goal.require_region
                 visit_distance = math.hypot(max(xmin-x, x-xmax, 0.0),
                                             max(ymin-y, y-ymax, 0.0))
-            progress_key = (1, len(violated) + len(violated_drones), len(missing) + (len(missing_indices) if self._multiple_jumps else int(missing_jump)) + len(missing_drones) + len(missing_guards) + int(missing_region) + int(pending_no_drone), int(dead),
+            progress_key = (1, len(violated) + len(violated_drones), len(missing) + (len(missing_indices) if self._multiple_jumps else int(missing_jump)) + len(missing_drones) + len(missing_guards) + int(missing_region) + int(pending_no_drone), int(fatal_death),
                             error + region_distance**2 + missing_distance**2 + target_distance**2
                             + (jump_distance**2 if missing_jump else 0.0) + visit_distance**2,
                             max(goal.arrival_start-frame, 0) if goal.is_earliest
@@ -955,7 +966,7 @@ class EndpointEvaluator:
         if not first <= frame <= last:
             return False
         player = state.player_snapshot()
-        if player["dead"]:
+        if player["dead"] and not state.static_state()["level_complete"]:
             return False
         x, y = player["pos"]
         xmin, xmax, ymin, ymax = goal.require_region
@@ -976,10 +987,12 @@ class EndpointEvaluator:
             if next_frame >= len(frames):
                 return False
             step = probe.step(frames[next_frame])
-            if step["dead"]:
-                return False
+            # A completion tick counts as terminal success even when the
+            # same tick also causes death.
             if probe.static_state()["level_complete"]:
                 return True
+            if step["dead"]:
+                return False
         return True
 
     @staticmethod

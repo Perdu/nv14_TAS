@@ -653,7 +653,7 @@ def optimise_local_population(
             seen.add(candidate_frames)
             _assert_bounded(source, candidate_frames, context.mutable)
             candidate = context.candidate(candidate_frames, ())
-            if not candidate.evaluation.dead:
+            if candidate.evaluation.feasible or not candidate.evaluation.dead:
                 donors.append(candidate)
         population = _select_population((*population, *donors), config.beam)
         evaluations = context.evaluations

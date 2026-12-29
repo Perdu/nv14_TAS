@@ -287,7 +287,10 @@ nv14_status nv14_endpoint_scan(
         }
         if (!p->earliest) continue;
         endpoint_rank rank = {0};
-        rank.dead = state->player.dead;
+        /* Completion is terminal success even if a later collision in the
+           same object scan also killed the player. Keep the actual dead flag
+           in the returned state; only the endpoint rank treats this as safe. */
+        rank.dead = state->player.dead && !state->level_complete;
         rank.values[0] = state->player.pos.x;
         rank.values[1] = state->player.pos.y;
         rank.values[2] = state->player.pos.x - state->player.oldpos.x;

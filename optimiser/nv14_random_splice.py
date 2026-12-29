@@ -633,7 +633,7 @@ def _local_search(level: Level, frames: tuple[InputFrame, ...], goal: EndpointGo
         for candidate in candidates:
             if (candidate is not None
                     and (candidate.evaluation.feasible or include_partial)
-                    and not candidate.evaluation.dead
+                    and (candidate.evaluation.feasible or not candidate.evaluation.dead)
                     and candidate.frames not in seen):
                 selected.append((candidate.frames, candidate.evaluation.frame))
                 seen.add(candidate.frames)

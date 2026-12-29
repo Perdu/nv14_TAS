@@ -1338,7 +1338,7 @@ def backend_info():
         "compact_visual_capture": 1,
         # API 4 adds circular arrival geometry to the compiled endpoint plan.
         # The altered struct and constructor require a native rebuild.
-        "population_endpoint_api": 7,
+        "population_endpoint_api": 8,
         "implementation": "cython-unified-native",
         "strict_fp": bool(nv14_wrapper_strict_fp()),
         "complete_step_capability": NV14_CAP_COMPLETE_STEP,

@@ -257,7 +257,7 @@ def _search_stage_hybrid(
         if stage_rank is not None and rank(frames) is None:
             return
         evaluation = evaluator.evaluate(frames)
-        if not getattr(evaluation, "dead", False):
+        if evaluation.feasible or not getattr(evaluation, "dead", False):
             shared[frames] = evaluation
 
     def select_shared() -> None:
