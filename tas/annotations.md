@@ -2190,7 +2190,7 @@ It would possibly be better to get a jump on the 4th instead of the 5th bb (or m
 Branch 9: delaying start for a longer jump
 
 # 64-0
-rerecords: 153
+rerecords: 158
 
 
 
@@ -3241,4 +3241,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 285159
+# Total rerecords: 285164
