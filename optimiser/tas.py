@@ -60,6 +60,7 @@ Modes: auto, local, goal (Auto endpoint), both (continuous Auto/Local),
        multi, merge (fast, standalone), repair (bounded, standalone),
        check (read-only input feasibility), loop.
 Shortcuts: m=multi, h=hybrid, a=auto, c=check, l=-l (read-only summary).
+LEVEL accepts either 88-4 or 884 (two episode digits and one level digit).
 LEVEL defaults to $TAS_LEVEL or $LEVEL. SPLICE to $TAS_SPLICE or $SPLICE.
 Examples:
   ./tas.py auto 53-4
@@ -113,6 +114,13 @@ For merge and repair modes, no normal Auto/Local optimisation is
 started. --dry-run only
 prints the expanded command and never touches replay/output files.
 """
+
+
+def _normalize_level(level: str) -> str:
+    """Expand a three-digit level ID, leaving dashed IDs and splices alone."""
+    if re.fullmatch(r"[0-9]{3}", level):
+        return f"{level[:2]}-{level[2:]}"
+    return level
 
 
 def _template(env: Mapping[str, str], key: str, fallback: str,
@@ -187,6 +195,7 @@ def build_command(mode: str, level: str, splice: str | None = None,
     mode = _ALIASES.get(mode, mode)
     if mode not in _MODES:
         raise ValueError(f"unsupported TAS mode {mode!r}")
+    level = _normalize_level(level)
     if not level or level.startswith("-"):
         raise ValueError("a LEVEL is required (argument or TAS_LEVEL/LEVEL)")
     listing = any(value in ("-l", "--ls-splice", "--ls-splices") for value in extra)
@@ -325,7 +334,7 @@ def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = N
     # Accept MODE LEVEL, LEVEL MODE, or LEVEL SPLICE (implicit hybrid).
     # Only infer hybrid for a numeric level identifier and a positional
     # splice name, never for a flag or an existing mode/alias.
-    if (len(args) >= 2 and re.fullmatch(r"\d+-\d+", args[0]) and
+    if (len(args) >= 2 and re.fullmatch(r"\d+-\d+", _normalize_level(args[0])) and
             args[1] not in _MODES and args[1] not in _ALIASES and
             not args[1].startswith("-")):
         args.insert(0, "hybrid")
@@ -358,6 +367,9 @@ def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = N
             args.append("-l")
         tasks = [(mode, level, splice, args)]
     for selected, level, splice, extra in tasks:
+        # Use the same ID for the initial launch, checkpoint publication,
+        # and post-search propagation paths. Never normalize splice names.
+        level = _normalize_level(level)
         skip_propagation = any(flag in extra for flag in
                                ("--no-propagation", "--no-splice-propagation"))
         command = build_command(selected, level, splice, env=env, extra=extra, jaffar=jaffar)

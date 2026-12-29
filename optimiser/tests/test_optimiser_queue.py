@@ -29,6 +29,7 @@ def _progress(*lines):
     "m 78-4 --auto-runs 2 --cycles 20",
     "78-4 multi --auto-runs 2",
     "78-4 765 --cycles 20",  # implicit Hybrid
+    "784 m --auto-runs 2", "m 784", "784 765 --cycles 20",
     "78-4 l", "l 78-4", "a 78-4", "h 78-4 end", "c 78-4",
     "loop 78-4 79-1", "multi 78-4 --start-at-splice 765 -u",
 ])

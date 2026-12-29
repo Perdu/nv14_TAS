@@ -57,7 +57,7 @@ _TAS_MODES = {
     "multi", "m", "merge", "repair", "check", "c", "loop", "l", "-l",
     "auto-local", "random-splicer", "multi-splicer", "merge-repair",
 }
-_LEVEL = re.compile(r"\d+-\d+\Z")
+_LEVEL = re.compile(r"(?:\d+-\d+|[0-9]{3})\Z")
 _STOP = "STOP"
 _SGR_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 

@@ -143,8 +143,9 @@ def test_local_shared_patience_reaches_backend_parser(tmp_path, monkeypatch):
     ('c', 'check', 'end', ()),
 ])
 @pytest.mark.parametrize('level_first', [False, True])
+@pytest.mark.parametrize('level_arg', ['78-4', '784'])
 def test_short_modes_work_with_both_argument_orders(
-        tmp_path, monkeypatch, capsys, alias, canonical, splice, flags, level_first):
+        tmp_path, monkeypatch, capsys, alias, canonical, splice, flags, level_first, level_arg):
     root = tmp_path / 'optimiser'
     root.mkdir()
     goals = tmp_path / 'splices' / '78-4'
@@ -152,7 +153,7 @@ def test_short_modes_work_with_both_argument_orders(
     (goals / 'multi-splicer.toml').write_text('[multi-splicer]\nsplice-files=["end"]\n')
     (goals / 'end.txt').write_text('[local]\nobjective="max-x"\n')
     monkeypatch.setattr(tas, 'ROOT', root)
-    argv = (['78-4', alias] if level_first else [alias, '78-4'])
+    argv = ([level_arg, alias] if level_first else [alias, level_arg])
     if splice:
         argv.append(splice)
     assert tas.main([*argv, '--', *flags, '--dry-run'], env={}) == 0
@@ -171,8 +172,9 @@ def test_short_modes_are_accepted_by_command_builder():
     ('both', 'end'), ('hybrid', 'end'), ('random', None),
     ('multi', None), ('merge', None), ('repair', None), ('check', None),
 ])
+@pytest.mark.parametrize('level_arg', ['78-4', '784'])
 def test_full_mode_names_also_support_level_first(
-        tmp_path, monkeypatch, capsys, mode, splice):
+        tmp_path, monkeypatch, capsys, mode, splice, level_arg):
     root = tmp_path / 'optimiser'
     root.mkdir()
     goals = tmp_path / 'splices' / '78-4'
@@ -180,7 +182,7 @@ def test_full_mode_names_also_support_level_first(
     (goals / 'multi-splicer.toml').write_text('[multi-splicer]\nsplice-files=["end"]\n')
     (goals / 'end.txt').write_text('[local]\nobjective="max-x"\n')
     monkeypatch.setattr(tas, 'ROOT', root)
-    args = ['78-4', mode, *([splice] if splice else []), '--dry-run']
+    args = [level_arg, mode, *([splice] if splice else []), '--dry-run']
     assert tas.main(args, env={}) == 0
     assert capsys.readouterr().out.strip() == shlex.join(
         tas.build_command(mode, '78-4', splice, env={}))
@@ -195,15 +197,16 @@ def test_mode_first_existing_modes_and_loop_are_unchanged(capsys):
 
 
 @pytest.mark.parametrize('splice', ['765', 'end'])
+@pytest.mark.parametrize('level_arg', ['55-4', '554'])
 def test_level_and_splice_without_mode_defaults_to_hybrid(
-        tmp_path, monkeypatch, capsys, splice):
+        tmp_path, monkeypatch, capsys, splice, level_arg):
     root = tmp_path / 'optimiser'
     root.mkdir()
     goals = tmp_path / 'splices' / '55-4'
     goals.mkdir(parents=True)
     (goals / f'{splice}.txt').write_text('[local]\nobjective="max-x"\n')
     monkeypatch.setattr(tas, 'ROOT', root)
-    argv = ['55-4', splice, '--cycles', '20', '--dry-run']
+    argv = [level_arg, splice, '--cycles', '20', '--dry-run']
     assert tas.main(argv, env={}) == 0
     implicit = capsys.readouterr().out
     assert tas.main(['55-4', 'hybrid', splice, '--cycles', '20', '--dry-run'],
@@ -241,3 +244,51 @@ def test_implicit_hybrid_rejects_missing_splice_and_unknown_first_token():
         tas.main(['55-4', '--dry-run'], env={})
     with pytest.raises(ValueError, match='unknown mode'):
         tas.main(['not-a-level', '765', '--dry-run'], env={})
+
+
+def test_compact_level_preserves_zeroes_loop_env_and_numeric_flags(capsys):
+    assert tas.main(['loop', '004', '88-4', '972', '--', '--cycles', '884',
+                     '--dry-run'], env={}) == 0
+    commands = [shlex.split(line) for line in capsys.readouterr().out.splitlines()]
+    assert [cmd[3] for cmd in commands] == [
+        '../n_levels/00-4.ltm', '../n_levels/88-4.ltm', '../n_levels/97-2.ltm']
+    assert all(cmd[-2:] == ['--cycles', '884'] for cmd in commands)
+    for name in ('LEVEL', 'TAS_LEVEL'):
+        assert tas.main(['merge', '--dry-run'], env={name: '884'}) == 0
+        assert '../splices/88-4/multi-splicer.toml' in capsys.readouterr().out
+    assert tas.build_command('local', '004', '884', env={}) == tas.build_command(
+        'local', '00-4', '884', env={})
+
+
+def test_compact_level_used_for_post_search_paths(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import nv14_standalone_checkpoint as checkpoint
+
+    root = tmp_path / 'optimiser'
+    root.mkdir()
+    goals = tmp_path / 'splices' / '88-4'
+    goals.mkdir(parents=True)
+    (goals / '765.txt').write_text('[local]\nobjective="max-x"\n')
+    route = goals / 'multi-splicer.toml'
+    route.write_text('[multi-splicer]\nsplice-files=["765"]\n')
+    monkeypatch.setattr(tas, 'ROOT', root)
+    launches, published, routes = [], [], []
+    def run(command, **kwargs):
+        launches.append(command)
+        return SimpleNamespace(returncode=0)
+    def propagate(config, route_file):
+        routes.append(route_file.resolve())
+        return False, True
+    monkeypatch.setattr(tas.subprocess, 'run', run)
+    monkeypatch.setattr(checkpoint, 'supports_named_publication', lambda _: True)
+    monkeypatch.setattr(checkpoint, 'publish_named_checkpoint',
+                        lambda **kwargs: published.append(kwargs))
+    monkeypatch.setattr(checkpoint, 'post_search_propagation_requested', propagate)
+    assert tas.main(['884', 'a', '765'], env={}) == 0
+    assert len(launches) == 2
+    assert len(published) == 1
+    assert published[0]['goal_path'].resolve() == goals / '765.txt'
+    assert published[0]['output_path'] == root / 'wip/88-4.ltm'
+    assert routes == [route]
+    assert '../n_levels/88-4.ltm' in launches[1]
+    assert 'wip/88-4.ltm' in launches[1]

@@ -57,6 +57,9 @@ def test_list_requires_route_instead_of_falling_back_to_search(tmp_path, monkeyp
     ['01-0', 'l'],
     ['-l', '01-0'],
     ['01-0', '-l'],
+    ['l', '010'],
+    ['010', 'l'],
+    ['010', '-l'],
     ['l'],
     ['-l'],
 ])
