@@ -266,7 +266,10 @@ rerecords: 179
 Branch 9: dying at low speed
 
 # 05-3
-rerecords: 1621
+rerecords: 1662
+
+Branch 9: getting detected by thwump 0 on the left
+Branch 8: attempt at beating the drone on the way to the end
 
 We can take the doorswitch without falling down (there's a 1-frame moment where we can jump), but it's useless as there's a drone that get in the way to get right directly.
 We cannot get a cj on the thwump protecting the doorswitch.
@@ -311,12 +314,12 @@ It seems the best turnaround on 572 is to single-frame jump
 For the last long jump to get to the door, corner jumping on the lower platform is exactly 1f slower (0.07 subpixels lol)
 
 # 06-3
-rerecords: 1058
+rerecords: 1060
 
 All this all new strategy in the beginning to barely be any faster
 
 # 06-4
-rerecords: 1101
+rerecords: 1106
 
 That double thwump cj is incredibly frame-perfect and hard to find. Hopefully I don't have to redo it because of earlier optimization
 
@@ -2433,7 +2436,7 @@ rerecords: 524
 
 
 # 72-0
-rerecords: 209
+rerecords: 204
 
 
 
@@ -2515,11 +2518,12 @@ rerecords: 166
 
 
 # 75-1
-rerecords: 142
+rerecords: 152
 
 Branch 9: skipping drone 1
 Branch 8: bwj on first tile
 Branch 7: bwj on second tile, then going left
+Branch 6: finally beating the drone
 
 # 75-2
 rerecords: 0
@@ -2537,7 +2541,7 @@ rerecords: 0
 
 
 # 76-0
-rerecords: 980
+rerecords: 984
 
 Branch 9: ledge grab in the end
 
@@ -2745,9 +2749,10 @@ rerecords: 331
 
 
 # 83-1
-rerecords: 0
+rerecords: 110
 
-
+Branch 9: attempt at getting switch 1 from underneath
+Branch 8: very late detection by lower drone. I doesn't seem we can get both switches and leave
 
 # 83-2
 rerecords: 189
@@ -2815,20 +2820,19 @@ rerecords: 519
 
 
 # 85-3
-rerecords: 32
+rerecords: 6
 
-Branch 9: faster way to the top, but killed by gunner
+
 
 # 85-4
-rerecords: 25
+rerecords: 24
 
 
 
 # 86-0
-rerecords: 105
+rerecords: 0
 
-Branch 9: bb bwj to get out of the main section
-Branch 8: bb bwj on the bb after that
+
 
 # 86-1
 rerecords: 0
@@ -2888,12 +2892,12 @@ rerecords: 1370
 
 
 # 88-2
-rerecords: 1123
+rerecords: 1121
 
 
 
 # 88-3
-rerecords: 791
+rerecords: 778
 
 For the first locked door swith jumping on the right then jumping on the left was slower
 
@@ -2907,12 +2911,14 @@ rerecords: 1769
 
 
 # 89-0
-rerecords: 110
+rerecords: 212
 
 Branch 9: fast way to the left
 Branch 8: way left
 Branch 7: way up
 Branch 6: way left, then taking the way up on the way back
+Branch 5: way up but make it wtf
+Branch 4: landing inbetween next thwumps
 
 # 89-1
 rerecords: 345
@@ -3241,4 +3247,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 285164
+# Total rerecords: 285286

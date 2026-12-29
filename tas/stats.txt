@@ -1,4 +1,4 @@
-Levels with multi-splicer.toml: 280 (56.00%)
+Levels with multi-splicer.toml: 283 (56.60%)
 
 Levels already TASed (optimization level >= 0):
 Highscores: 500
@@ -14,11 +14,11 @@ Speedruns: 441 (88.20%)
 
 Levels already TASed (optimization level >= 6):
 Highscores: 5
-Speedruns: 265 (53.00%)
+Speedruns: 267 (53.40%)
 
 Levels already TASed (optimization level >= 7):
 Highscores: 1
-Speedruns: 237 (47.40%)
+Speedruns: 239 (47.80%)
 
 
 Episode Speedrun Grid (optimization level >= 4):
@@ -55,7 +55,7 @@ Episode Speedrun Grid (optimization level >= 6):
 🟢03 🔴13 🟢23 🟡33 🟡43 🟠53 🟠63 🟠73 🟠83 🟠93
 🟢04 🔴14 🟠24 🟢34 🟡44 🟠54 🔴64 🔴74 🟠84 🟡94
 🟡05 🔴15 🟢25 🟢35 🟠45 🟡55 🟠65 🟠75 🟡85 🟠95
-🟠06 🟠16 🟢26 🟠36 🟠46 🟡56 🟠66 🔴76 🔴86 🟠96
+🟠06 🟠16 🟢26 🟠36 🟠46 🟡56 🟠66 🟠76 🔴86 🟠96
 🔴07 🟠17 🟠27 🟠37 🟢47 🟠57 🟠67 🟠77 🟠87 🟡97
 🟠08 🟢18 🟠28 🔴38 🟠48 🟠58 🟠68 🟠78 🟠88 🟢98
 🔴09 🟡19 🟡29 🟠39 🟠49 🟠59 🟠69 🟠79 🟠89 🟡99
@@ -68,14 +68,14 @@ Episode Speedrun Grid (optimization level >= 7):
 🟢03 🔴13 🟢23 🟡33 🟡43 🟠53 🟠63 🟠73 🟠83 🟠93
 🟢04 🔴14 🟠24 🟢34 🟠44 🟠54 🔴64 🔴74 🟠84 🟡94
 🟠05 🔴15 🟢25 🟢35 🟠45 🟠55 🟠65 🟠75 🟡85 🟠95
-🟠06 🟠16 🟢26 🟠36 🟠46 🟠56 🟠66 🔴76 🔴86 🟠96
+🟠06 🟠16 🟢26 🟠36 🟠46 🟠56 🟠66 🟠76 🔴86 🟠96
 🔴07 🟠17 🟠27 🟠37 🟠47 🟠57 🟠67 🟠77 🟠87 🟠97
 🟠08 🟢18 🟠28 🔴38 🟠48 🟠58 🟠68 🟠78 🟠88 🟠98
 🔴09 🟡19 🟡29 🟠39 🟠49 🟠59 🟠69 🟠79 🟠89 🟠99
 
-Total TAS: 254478 f (1h46m01.950s)
+Total TAS: 254439 f (1h46m00.975s)
 Total RTA: 280575 f (1h56m54.375s) / 280575 f (1h56m54.375s) (100.00 %)
-Total Δ   = -26097 f (10m52.425s) (52.19f per level)
+Total Δ   = -26136 f (10m53.400s) (52.27f per level)
 
 ────────────────────────────────────────────────────────────
 
@@ -486,7 +486,7 @@ Time differences (Speedrun) — RTA vs TAS (sorted by level):
 75-2: TAS= 649 f  RTA= 673 f   -24 f (0.600) (- 3.57%) █
 75-3: TAS= 361 f  RTA= 368 f    -7 f (0.175) (- 1.90%) 
 75-4: TAS= 726 f  RTA= 746 f   -20 f (0.500) (- 2.68%) █
-76-0: TAS= 203 f  RTA= 224 f   -21 f (0.525) (- 9.38%) █
+76-0: TAS= 200 f  RTA= 224 f   -24 f (0.600) (-10.71%) █
 76-1: TAS= 507 f  RTA= 527 f   -20 f (0.500) (- 3.80%) █
 76-2: TAS= 127 f  RTA= 130 f    -3 f (0.075) (- 2.31%) 
 76-3: TAS= 512 f  RTA= 527 f   -15 f (0.375) (- 2.85%) █
@@ -551,7 +551,7 @@ Time differences (Speedrun) — RTA vs TAS (sorted by level):
 88-2: TAS=1021 f  RTA=1075 f   -54 f (1.350) (- 5.02%) ███
 88-3: TAS= 801 f  RTA= 852 f   -51 f (1.275) (- 5.99%) ███
 88-4: TAS= 776 f  RTA=1214 f  -438 f (10.950) (-36.08%) ██████████████████████████████
-89-0: TAS= 571 f  RTA= 587 f   -16 f (0.400) (- 2.73%) █
+89-0: TAS= 535 f  RTA= 587 f   -52 f (1.300) (- 8.86%) ███
 89-1: TAS= 377 f  RTA= 393 f   -16 f (0.400) (- 4.07%) █
 89-2: TAS= 464 f  RTA= 480 f   -16 f (0.400) (- 3.33%) █
 89-3: TAS=1132 f  RTA=1150 f   -18 f (0.450) (- 1.57%) █
