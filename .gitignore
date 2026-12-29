@@ -20,6 +20,12 @@ optimiser/build/
 optimiser/wip/
 optimiser/local_arrival_checkpoint.json
 optimiser/leaderboard_ghost_cache/
+optimiser/logs/
+optimiser/todo.txt
+optimiser/done.txt
+optimiser/doing.txt
+optimiser/.optimiser_queue.lock
+optimiser/#*
 *.pyd
 *.so
 chatgpt_package.zip
