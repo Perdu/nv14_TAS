@@ -88,7 +88,7 @@ def test_direct_merge_only_after_verified_publication(tmp_path, monkeypatch, cap
 
 
 @pytest.mark.parametrize("mode", ["hybrid", "both"])
-@pytest.mark.parametrize("reported", [None, "0", "1"])
+@pytest.mark.parametrize("reported", [None, "0", "1", "disabled"])
 def test_managed_merge_requires_positive_invocation_outcome(
         tmp_path, monkeypatch, capsys, mode, reported):
     from nv14_standalone_checkpoint import PROPAGATION_RESULT_ENV
@@ -111,7 +111,7 @@ def test_managed_merge_requires_positive_invocation_outcome(
     assert len(reports) == 1 and not reports[0].parent.exists()
     if reported == "1":
         assert "--repair" in calls[-1]
-    else:
+    elif reported != "disabled":
         assert "skipped merge/repair" in capsys.readouterr().out
 
 

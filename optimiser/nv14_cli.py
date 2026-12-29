@@ -2700,7 +2700,7 @@ class _ConfigArgumentParser(argparse.ArgumentParser):
                 "auto_splice_hybrid_cycles" in cli_explicit):
             if "auto_splice_hybrid_stagnation_cycles" not in cli_explicit:
                 result.auto_splice_hybrid_stagnation_cycles = 0
-            if "auto_splice_speed" not in cli_explicit:
+            if "auto_splice_speed" not in cli_explicit and result.auto_splice_speed != "vvfast":
                 result.auto_splice_speed = None
         if mode == "auto" and result.auto_splice_files:
             # A named file list is sufficient to activate the integrated
@@ -3579,8 +3579,8 @@ def build_parser() -> argparse.ArgumentParser:
                          type=int, default=0, metavar="N",
                          help="Local phase stops after N consecutive Local backend rounds without an eligible improvement")
     command.add_argument("--splice-speed", "--auto-splice-speed", dest="auto_splice_speed",
-                         modes=auto_modes, choices=("very-fast", "vfast", "fast", "normal", "slow"),
-                         help="very-fast/vfast=exactly 1 complete cycle; fast=1, normal=3, slow=10 consecutive stagnant complete cycles (hybrid-cycles remains a hard cap)")
+                         modes=auto_modes, choices=("vvfast", "very-fast", "vfast", "fast", "normal", "slow"),
+                         help="vvfast=one input-only forward pass, stop at first worse/infeasible splice, no automatic merge/Global Auto; very-fast/vfast=exactly 1 complete cycle; fast=1, normal=3, slow=10 consecutive stagnant complete cycles (hybrid-cycles remains a hard cap)")
     command.add_argument("--splice-round-speeds", "--auto-splice-round-speeds",
                          dest="auto_splice_round_speeds", modes=auto_modes,
                          type=parse_splice_round_speeds, default=(), metavar="MODES",
@@ -5374,6 +5374,7 @@ def _inter_round_multisplicer_auto_enabled(args: argparse.Namespace) -> bool:
                  tuple(args.auto_splice_alt_route or ()))
     multi_stage = len(primary) > 1 or len(alternate) > 1
     return (multi_stage and not getattr(args, "_both_mode", False)
+            and getattr(args, "auto_splice_speed", None) != "vvfast"
             and not (args.auto_ls_splice or args.auto_splice_merge_only
                      or args.auto_splice_merge_repair_only
                      or args.auto_splice_single is not None
@@ -5726,6 +5727,29 @@ def main() -> None:
     merge_only = (standalone_mode and (
         getattr(args, "auto_splice_merge_only", False) or repair_only or
         (retime_gains and retime_only_requested)))
+    vvfast_search = (args.mode == "auto" and args.auto_splice_speed == "vvfast"
+                     and not (summary_only or merge_only or args.check_splices or
+                              getattr(args, "register", None) is not None))
+    if vvfast_search:
+        if not (args.auto_random_splice and args.auto_splice_mode == "user" and
+                args.auto_splice_files):
+            raise SystemExit("vvfast requires named splices")
+        if args.auto_splice_from_best is not None or args.auto_splice_reference is not None:
+            raise SystemExit("vvfast uses only the supplied input replay")
+        args.auto_runs = 1
+        args.auto_stagnation_runs = 0
+        args.auto_splice_rounds = 1
+        args.auto_splice_round_speeds = ()
+        args.auto_splice_stagnation_rounds = 0
+        args.auto_splice_auto_stagnation_rounds = 0
+        args.auto_splice_local_stagnation_rounds = 0
+        args.auto_splice_use_current_run = True
+        args.auto_splice_each_best = False
+        args.auto_splice_merge_bests = False
+        args.auto_splice_merge_repair_at_end = False
+        args.auto_splice_merge_retime_gains = False
+        args.auto_splice_no_inter_round_auto = True
+        repair_at_end = retime_gains = False
     announce_stage_selection = bool(stage_selection and not summary_only and (
         args.auto_splice_merge_only or args.auto_splice_merge_repair_only or
         args.auto_splice_merge_retime_gains))
@@ -6229,6 +6253,10 @@ def main() -> None:
                     print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:user-splice:mode] "
                           f"single splice {args.auto_splice_single!r}: search only this stage; "
                           "other stages are checkpoint/propagation sources", flush=True)
+                if vvfast_search and alternate_stages:
+                    alternate_stages = ()
+                    print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:vvfast:route] "
+                          "one selected route; skipping alternate route", flush=True)
                 all_stages = tuple({stage.name: stage for stage in
                                     (*stages, *alternate_stages)}.values())
                 all_names = tuple(stage.name for stage in all_stages)
@@ -6276,6 +6304,8 @@ def main() -> None:
                     stage = next(item for item in all_stages if item.name == name)
                     document = _user_splice_frontier_identity(level, stage)
                     goal, stage_level = hybrid_stage_context(name)
+                    if vvfast_search:
+                        stage_level = level
                     from nv14_endpoint import EndpointEvaluator
                     from nv14_user_splice import _materialise_splice_tail
                     evaluator = EndpointEvaluator(stage_level, goal)
@@ -6323,7 +6353,8 @@ def main() -> None:
                 # this scratch output distinct from both the absolute stage
                 # checkpoint and the verified completed-run output.
                 hybrid_session_outputs = {}
-                if getattr(args, "_single_hybrid_mode", False) and not (summary_only or merge_only):
+                if (vvfast_search or getattr(args, "_single_hybrid_mode", False)) and not (summary_only or merge_only):
+                    session_suffix = ".vvfast.session" if vvfast_search else ".session"
                     protected = [("input", input_path),
                                  ("output", output_path),
                                  ("replay output", replay_output_path),
@@ -6335,11 +6366,11 @@ def main() -> None:
                                      for path in pair if path is not None)
                     protected.extend((f"stage {key} alias", path)
                                      for key, path in alias_outputs.items())
-                    names = tuple(f"{name}.session" for name in all_names)
+                    names = tuple(f"{name}{session_suffix}" for name in all_names)
                     distinct = _user_splice_output_paths(
                         names, output_path, replay_output_path, protected_paths=protected)
                     hybrid_session_outputs = {
-                        name: distinct[f"{name}.session"] for name in all_names}
+                        name: distinct[f"{name}{session_suffix}"] for name in all_names}
                     # A prior session's file must not masquerade as a result of
                     # this invocation if no new candidate is found.
                     for paths in hybrid_session_outputs.values():
@@ -6374,6 +6405,8 @@ def main() -> None:
                 def stage_checkpoint(name: str, frames):
                     cleaned = tuple(frames)
                     goal, stage_level = hybrid_stage_context(name)
+                    if vvfast_search:
+                        stage_level = level
                     from nv14_endpoint import EndpointEvaluator
                     from nv14_user_splice import _materialise_splice_tail
                     evaluator = EndpointEvaluator(stage_level, goal)
@@ -6388,7 +6421,7 @@ def main() -> None:
                     through = scored.frame + goal.survive_after_goal
                     if goal.velocity_frames is not None:
                         through = max(through, goal.velocity_frames[1])
-                    original = checkpoint_suffix_source[0]
+                    original = cleaned if vvfast_search else checkpoint_suffix_source[0]
                     protected = _materialise_splice_tail(cleaned, through)
                     restored = (protected[:through + 1] + original[through + 1:])
                     checked = evaluator.evaluate(
@@ -6534,10 +6567,12 @@ def main() -> None:
                                            encode_complex_replay(loaded.replay_frames) + "\n")
                     else:
                         _write_result(source, main_path, packed_path, replay_text)
-                    print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:hybrid:session-checkpoint] "
+                    session_mode = "vvfast" if vvfast_search else "hybrid"
+                    print(f"[{time.strftime('%H:%M:%S')}] {run_level_label} [auto:{session_mode}:session-checkpoint] "
                           f"{name!r}: saved {main_path}"
                           + (f" and {packed_path}" if packed_path else "")
-                          + " (best of current Hybrid invocation; stage-feasible)",
+                          + (" (carried result; stage-feasible)" if vvfast_search else
+                             " (best of current Hybrid invocation; stage-feasible)"),
                           flush=True)
 
                 splice_config = RandomSpliceConfig(
@@ -6581,7 +6616,9 @@ def main() -> None:
                     seed=(int.from_bytes(os.urandom(8), "big") if args.seed == "random"
                           else 0 if args.seed is None else int(args.seed)),
                 )
-                summary_frames = replay.frames
+                summary_frames = (original_checkpoint_inputs if vvfast_search and
+                                  len(original_checkpoint_inputs) >= len(replay.frames)
+                                  else replay.frames)
                 recorded_full_run_frames = recorded_summary_frames
                 saved_final_frames = None
                 saved_final_movie = None
@@ -6677,7 +6714,7 @@ def main() -> None:
                           f"{len(reference_frames)} frames; full replay will be verified", flush=True)
                 resume_state_path = output_path.with_suffix(".splice-search.json")
                 resume_state = None
-                if not (args.auto_ls_splice or merge_only) and resume_state_path.is_file():
+                if not (args.auto_ls_splice or merge_only or vvfast_search) and resume_state_path.is_file():
                     try:
                         if resume_state_path.stat().st_size > 128 * 1024:
                             raise ValueError("named splice resume state exceeds 128 KiB")
@@ -6742,7 +6779,7 @@ def main() -> None:
                     "interleaved_route_rounds": 1 if alternate_stages else 0,
                 }
                 completed_passes = 0
-                if not (args.auto_ls_splice or merge_only) and progress_file.is_file():
+                if not (args.auto_ls_splice or merge_only or vvfast_search) and progress_file.is_file():
                     try:
                         record = json.loads(progress_file.read_text(encoding="utf-8"))
                         if record["identity"] != progress_identity or (
@@ -7857,7 +7894,7 @@ def main() -> None:
                     # The TAS launcher may request an invocation-private
                     # outcome for its optional post-search propagation pass.
                     from nv14_standalone_checkpoint import report_propagation_gain
-                    report_propagation_gain(result.propagation_gain)
+                    report_propagation_gain(result.propagation_gain, disabled=vvfast_search)
                 if not result.improvements:
                     # The final global Auto pass may have published a new
                     # completed winner even when splice search found nothing.

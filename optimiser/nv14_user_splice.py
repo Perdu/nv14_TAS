@@ -693,6 +693,28 @@ def optimise_user_splices(
     """
     if not stages:
         raise ValueError("user splice requires at least one named goal")
+    vvfast = config.splice_speed == "vvfast" and not (summary_only or merge_only)
+    if vvfast:
+        if from_best is not None or reference_frames is not None or initial_seeds:
+            raise ValueError("vvfast uses only the supplied input replay")
+        # A speed preset for the whole traversal, not just for its backends.
+        # Archives remain score/publication references, never search seeds.
+        config = replace(config, rounds=1, stagnation_rounds=0,
+                         splice_round_speeds=(), splice_rounds=1,
+                         splice_stagnation_rounds=0,
+                         splice_auto_stagnation_rounds=0,
+                         splice_local_stagnation_rounds=0)
+        use_current_run = True
+        seed_from_saved_final = start_from_stage_bests = False
+        merge_stage_bests = merge_repair_at_end = merge_retime_gains = False
+        between_rounds = None
+        # Always begin a fresh input-only pass. A normal multi-seed campaign
+        # checkpoint cannot establish the chain of carried vvfast inputs.
+        resume_state = save_resume_state = save_outer_round = None
+        resume_outer_round = 0
+        if progress:
+            progress("[auto:vvfast] one forward pass; one cycle per splice; "
+                     "input-only; automatic merge and Global Auto disabled")
     if type(skip_startup_merge) is not bool:
         raise ValueError("skip_startup_merge must be a boolean")
     if merge_workers is not None and (type(merge_workers) is not int or merge_workers < 1):
@@ -780,7 +802,17 @@ def optimise_user_splices(
     # inputs. Otherwise a completed source looks incomplete merely because
     # the last named target-frame is later than its real finish tick.
     source_eval = evaluate_replay_with_sentinel(level, source)
-    source_complete = bool(source_eval.valid and source_eval.finish_tick == len(source))
+    source_complete = bool(source_eval.valid and
+                           (source_eval.finish_tick == len(source) or
+                            (vvfast and source_eval.finish_tick is not None)))
+    if vvfast and source_complete:
+        # A supplied movie may contain controls after its physical finish.
+        # Keep them for section editing, but require a canonical finished
+        # prefix for the ordinary full-run route-control safeguard.
+        try:
+            verify_trimmed_replay(level, source[:source_eval.finish_tick])
+        except ValueError:
+            source_complete = False
     current = _materialise_splice_tail(source, max(s.goal.target_frame for s in stages))
     # A completed saved final output must never be displaced by an incomplete
     # checkpoint, even when the new input is incomplete and policy=checkpoint.
@@ -940,8 +972,8 @@ def optimise_user_splices(
         # A stage checkpoint is also the next search's seed. The exact-trace
         # gate prevents output-only cleanup from being reintroduced later.
         frames = canonical_stage_input(frames, index)
-        if single_input_seed:
-            # Standalone Hybrid is a section editor, not a full-run exporter.
+        if single_input_seed or vvfast:
+            # Standalone Hybrid and vvfast are section editors, not full-run exporters.
             # A checkpoint must retain the original replay after its goal,
             # even if the player happened to finish the level early.
             return tuple(frames)
@@ -1053,9 +1085,9 @@ def optimise_user_splices(
             best_callback(baseline[1])
         improvements += 1
         if progress:
-            previous = (f"{len(saved_final)} -> {len(source)} frames"
+            previous = (f"{len(saved_final)} -> {len(baseline[1])} frames"
                         if saved_rank is not None else
-                        f"replacing unverified saved output with {len(source)}-frame completion")
+                        f"replacing unverified saved output with {len(baseline[1])}-frame completion")
             progress("[auto:user-splice] improved verified final replay "
                      f"(current input); {previous}; saved manually edited replay")
 
@@ -1520,6 +1552,7 @@ def optimise_user_splices(
     # named stage.  A previously saved completed best is a score baseline and
     # useful alternative, but must not silently displace a manually edited run.
     input_seed = _materialise_splice_tail(source, len(current) - 1)
+    vvfast_seed = input_seed
     propagation_seed = current
     if (not single_input_seed and seed_from_saved_final and from_best_index is None and
             saved_final_frames is not None and best_output != source):
@@ -1593,7 +1626,7 @@ def optimise_user_splices(
             progress(f"[auto:user-splice] appended {len(current) - len(source)} "
                      f"neutral search frame(s) through frame {len(current) - 1}; "
                      "completed outputs remain trimmed")
-        text = (f"completion at frame {len(source)}" if source_complete
+        text = (f"completion at frame {source_eval.finish_tick}" if source_complete
                 else "incomplete source")
         progress(f"[auto:user-splice:baseline] {text}; {len(stages)} named goals; "
                  f"{'full completion' if require_complete else 'endpoint checkpoint'} required")
@@ -3055,7 +3088,9 @@ def optimise_user_splices(
         history: list[list[tuple[InputFrame, ...]]] = [[propagation_seed]
             if (use_current_run or propagation_seed != input_seed) else []]
         history_origins: list[int | None] = [from_best_index]
-        if round_first_stage == 0 and archived_frontiers[0]:
+        if vvfast:
+            history, history_origins = [[vvfast_seed]], [None]
+        if not vvfast and round_first_stage == 0 and archived_frontiers[0]:
             # A normal restart can search from saved alternatives immediately,
             # rather than merely comparing their scores after the search.
             history[0] = list(dict.fromkeys((*history[0],
@@ -3064,7 +3099,7 @@ def optimise_user_splices(
         # originally requested start. Other routes remain on disk while the
         # interrupted backend's own seed is resumed first.
         restore_index = int(active_phase["stage_index"]) if active_phase is not None else round_first_stage
-        if restore_index > 0:
+        if not vvfast and restore_index > 0:
             if from_best_index is None and archived_frontiers[restore_index - 1]:
                 history[0] = list(dict.fromkeys(
                     (*archived_frontiers[restore_index - 1][:config.frontier if use_current_run else max(1, config.frontier)], *history[0])))
@@ -3086,6 +3121,9 @@ def optimise_user_splices(
         stage_begin = int(active_phase["stage_index"]) if active_phase is not None else round_first_stage
         for index in range(stage_begin, last_stage + 1):
             stage = stages[index]
+            vvfast_baseline = (original_endpoints[index].evaluate(vvfast_seed)
+                               if vvfast else None)
+            vvfast_rejected_best = None
             if not single_input_seed:
                 # Prefer the actually reached n-1 checkpoint, or n-2 when
                 # n-1 has no feasible replay. A newly gained frame can move
@@ -3097,17 +3135,26 @@ def optimise_user_splices(
                 # cannot be subtracted as if they formed a viable route.
                 measured_section = None
                 if index > 0:
-                    for replay_candidate in (stage_checkpoints[index],
+                    for replay_candidate in (() if vvfast else (stage_checkpoints[index],
                                              restored_stage_frames[index],
-                                             current, best_output):
+                                             current, best_output)):
                         if replay_candidate is None:
                             continue
                         measured_section = section_duration(index, replay_candidate)
                         if measured_section is not None:
                             break
+                range_score = stage_best_evaluation[index]
+                if vvfast:
+                    # Adapt the edit window to the carried route only, not
+                    # faster arrival frames from unrelated archived routes.
+                    scores = (original_endpoints[i].evaluate(vvfast_seed)
+                              for i in range(index - 1, max(-1, index - 3), -1))
+                    earlier = tuple(score if score.feasible else None for score in scores)
+                    range_score = vvfast_baseline if vvfast_baseline.feasible else None
+                    measured_section = section_duration(index, vvfast_seed) if index else None
                 configured_range = (stage.start, stage.end)
                 stage, range_warnings = _adapt_named_stage_range(
-                    stage, earlier, stage_best_evaluation[index],
+                    stage, earlier, range_score,
                     lookback=config.adaptive_range_lookback,
                     warn_frames=config.section_warning_frames,
                     measured_section=measured_section)
@@ -3122,7 +3169,13 @@ def optimise_user_splices(
                         progress(f"[auto:user-splice:{tag}] {warning}")
             # Stage-specific Local TOML is an override for both Auto and Local
             # search backends, not a new choice of search backend.
-            stage_config = splice_config_for_round(replace(config, **stage.config_overrides), round_no)
+            overrides = dict(stage.config_overrides)
+            if vvfast:
+                overrides.update(splice_speed="vvfast", splice_round_speeds=(),
+                                 splice_rounds=1, splice_stagnation_rounds=0,
+                                 splice_auto_stagnation_rounds=0,
+                                 splice_local_stagnation_rounds=0)
+            stage_config = splice_config_for_round(replace(config, **overrides), round_no)
             if progress and stage.config_overrides:
                 progress(f"[auto:user-splice:config] {stage.name!r}: "
                          + ", ".join(f"{key}={value}" for key, value in
@@ -3153,7 +3206,7 @@ def optimise_user_splices(
                 local_best = _materialise_splice_tail(
                     stage_checkpoints[index], len(current) - 1)
                 branches = [local_best, *(b for b in branches if b != local_best)]
-            if from_best_index is None:
+            if from_best_index is None and not vvfast:
                 # A reconverged route can carry several independently searched
                 # prefixes. Reserve a search for every injected branch before
                 # the normal frontier quota; physical duplicates are removed
@@ -3171,7 +3224,7 @@ def optimise_user_splices(
                 else:
                     branches = [b for b in branches if b != input_seed]
             archived_seed_details: dict[tuple[InputFrame, ...], str] = {}
-            if not single_input_seed and index in next_section_retimes:
+            if not single_input_seed and not vvfast and index in next_section_retimes:
                 fast_replay, fast_frame, old_sources = next_section_retimes.pop(index)
                 # Use real prior arrivals on each source; nominal splice
                 # numbers and goal deadlines are not physical seam frames.
@@ -3228,7 +3281,7 @@ def optimise_user_splices(
             # before search, and the intact archived replay is never used as
             # a fallback for a failed graft.
             archived_section = (fastest_archived_section(index)
-                                if not single_input_seed else None)
+                                if not single_input_seed and not vvfast else None)
             if active_phase is not None and index == stage_begin:
                 # Never search another route before recovering the interrupted
                 # backend. The other viable routes remain archived separately.
@@ -3246,6 +3299,8 @@ def optimise_user_splices(
                     raise ValueError("single-input hybrid resume does not match "
                                      "the launch-time input replay")
                 branches = [input_seed]
+            if vvfast:
+                branches = [vvfast_seed]
             # A current input, a saved final replay and a frontier candidate
             # can be distinct files but identical searches after stage.start.
             # Keep their first-ranked origin and avoid repeated millions of
@@ -3277,7 +3332,7 @@ def optimise_user_splices(
             # Previously discovered stage elites are valid candidates without
             # spending more simulation proposals to rediscover them.
             eligible: dict[tuple[InputFrame, ...], tuple] = {}
-            for saved in elites[index]:
+            for saved in (() if vvfast else elites[index]):
                 if stage_feasible(saved, index):
                     eligible[saved] = original_endpoints[index].evaluate(saved).objective_key
             planned_seeds = len(branches) + int(archived_section is not None)
@@ -3341,7 +3396,9 @@ def optimise_user_splices(
                 # Sources are ranked *within* their own checkpoint objective,
                 # not by the score of the stage we are about to search.
                 source_detail = "input/best completed replay"
-                if active_phase is not None and index == stage_begin and seed_index == 1:
+                if vvfast:
+                    source_detail = "vvfast carried input"
+                elif active_phase is not None and index == stage_begin and seed_index == 1:
                     source_detail = "resumed interrupted backend seed"
                 elif from_best_index is None and branch == input_seed:
                     source_detail = "current input run"
@@ -3409,6 +3466,7 @@ def optimise_user_splices(
                              f"{allocation}")
                 def accept_stage_candidate(candidate: tuple[InputFrame, ...]) -> None:
                     nonlocal current, best_output, best_rank, improvements, improved, temp_gains
+                    nonlocal vvfast_rejected_best
                     # Verify promising live candidates without making every
                     # worker wait for repeated stage/archive simulations.
                     # The encode/decode round trip only rebuilds trigger bits;
@@ -3420,7 +3478,7 @@ def optimise_user_splices(
                         # Their neutral tail is a search workspace only.
                         normalized = _materialise_splice_tail(
                             normalized, stage.goal.target_frame)
-                    if single_input_seed:
+                    if single_input_seed or vvfast:
                         # Hybrid's editable interval may extend beyond an early
                         # qualifying goal. Keep all original inputs after that
                         # arrival, not the backend's post-arrival mutations.
@@ -3428,7 +3486,13 @@ def optimise_user_splices(
                         preliminary = original_endpoints[index].evaluate(normalized)
                         if preliminary.feasible:
                             through = preliminary.frame + stage.goal.survive_after_goal
-                            if through + 1 < len(normalized):
+                            if vvfast:
+                                if stage.goal.velocity_frames is not None:
+                                    through = max(through, stage.goal.velocity_frames[1])
+                                protected = _materialise_splice_tail(normalized, through)
+                                normalized = (protected[:through + 1] +
+                                              vvfast_seed[through + 1:])
+                            elif through + 1 < len(normalized):
                                 normalized = (normalized[:through + 1]
                                               + input_seed[through + 1:])
                     if normalized in eligible:
@@ -3436,6 +3500,15 @@ def optimise_user_splices(
                         # common; their verified stage score cannot change.
                         return
                     evaluation = original_endpoints[index].evaluate(normalized)
+                    if vvfast:
+                        if not evaluation.feasible:
+                            return
+                        if (vvfast_baseline.feasible and
+                                evaluation.objective_key > vvfast_baseline.objective_key):
+                            if (vvfast_rejected_best is None or
+                                    evaluation.objective_key < vvfast_rejected_best.objective_key):
+                                vvfast_rejected_best = evaluation
+                            return
                     # A faster canonical completion is valid even if this
                     # *helper* goal is infeasible. Such a route must never be
                     # discarded before independently checking the finish.
@@ -3477,7 +3550,7 @@ def optimise_user_splices(
                         # population. Flush them at stage boundaries.
                         old_stage_rank = stage_best[index]
                         old_evaluation = stage_best_evaluation[index]
-                        if single_input_seed:
+                        if single_input_seed and not vvfast:
                             previous_session = session_stage_evaluations[index]
                             if (previous_session is None or
                                     record_improves(rank, previous_session.objective_key)):
@@ -3500,7 +3573,7 @@ def optimise_user_splices(
                         if (record_improves(rank, old_stage_rank) and
                                 (saved_stage is None or
                                  record_improves(rank, saved_stage.objective_key))):
-                            if (not single_input_seed and index < last_stage and
+                            if (not single_input_seed and not vvfast and index < last_stage and
                                     old_evaluation is not None and
                                     old_evaluation.frame > evaluation.frame):
                                 # A new *frame* lead, not merely a better
@@ -3703,7 +3776,10 @@ def optimise_user_splices(
                 active_phase = None
                 attempts += calls
                 evaluations += used
-                for candidate, _ in (*found, (search_branch, stage.goal.target_frame)):
+                # Do not silently manufacture a successful result by adding
+                # the input to a cycle that returned only worse/dead proposals.
+                returned = found if vvfast else (*found, (search_branch, stage.goal.target_frame))
+                for candidate, _ in returned:
                     accept_stage_candidate(candidate)
                 if progress:
                     hybrid = stage_config.search_backend in (
@@ -3744,6 +3820,16 @@ def optimise_user_splices(
             if not eligible:
                 if stage_result_callback is not None:
                     stage_result_callback(stage.name, None)
+                if vvfast:
+                    unfulfilled.append(stage.name)
+                    if progress:
+                        reason = ("no feasible cycle result" if vvfast_rejected_best is None else
+                                  "best cycle result is worse; " + _stage_savings_text(
+                                      stage.goal, vvfast_rejected_best, vvfast_baseline,
+                                      "carried input"))
+                        progress(f"[auto:vvfast:stop] {stage.name!r}: {reason}; "
+                                 "stopping forward pass")
+                    break
                 # A temporarily infeasible intermediate checkpoint must not
                 # silently abort the remaining named stages. Later edits may
                 # recover it, and the unchanged (possibly completed) source
@@ -3771,6 +3857,23 @@ def optimise_user_splices(
                 canonical_stage_input(candidate, index)
                 for candidate, _ in ordered[:max(1, config.frontier)]
             ))
+            if vvfast:
+                # A tie is safe, but should not replace the input with an
+                # unrelated equal-scoring control sequence.
+                winner = (canonical_stage_input(vvfast_seed, index)
+                          if vvfast_baseline.feasible and
+                          ordered[0][1] == vvfast_baseline.objective_key else selected[0])
+                vvfast_seed = winner
+                selected = [winner]
+                if session_best_callback is not None:
+                    session_best_callback(stage.name, stage_export(winner, index))
+                if progress:
+                    score = original_endpoints[index].evaluate(winner)
+                    progress(f"[auto:vvfast] {stage.name!r}: "
+                             f"{_stage_improvement_text(stage.goal, vvfast_baseline if vvfast_baseline.feasible else None, score)}; "
+                             f"{_stage_savings_text(stage.goal, score, vvfast_baseline if vvfast_baseline.feasible else None, 'carried input')}; "
+                             + ("pass complete" if index == last_stage else
+                                "continuing with this replay"))
             elites[index] = selected
             for selected_candidate in selected:
                 score = stage_checkpoint_evals[index]
@@ -3786,8 +3889,8 @@ def optimise_user_splices(
             if stage_result_callback is not None:
                 stage_result_callback(stage.name, stage_export(selected[0], index))
             publish_frontier(index, [candidate for candidate, _ in ordered])
-            history = [selected, *history][:max_stage_lookback]
-            history_origins = [index, *history_origins][:max_stage_lookback]
+            history = [selected] if vvfast else [selected, *history][:max_stage_lookback]
+            history_origins = [index] if vvfast else [index, *history_origins][:max_stage_lookback]
             if reference is not None and selected:
                 # Use the best eligible checkpoint at this stage as a prefix;
                 # the reference supplies a known completed route suffix.

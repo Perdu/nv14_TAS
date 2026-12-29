@@ -21,7 +21,7 @@ from nv14_replay import editable_frames, encode_complex_replay, decode_complex_r
 # "vfast" is intentionally a hard ONE-cycle limit, even when it improves.
 SPLICE_STAGNATION_SPEEDS = {"fast": 1, "normal": 3, "slow": 10}
 HYBRID_STAGNATION_SPEEDS = SPLICE_STAGNATION_SPEEDS
-VERY_FAST_SPEEDS = {"very-fast", "vfast"}
+VERY_FAST_SPEEDS = {"very-fast", "vfast", "vvfast"}
 
 
 def splice_config_for_round(config: RandomSpliceConfig, round_no: int) -> RandomSpliceConfig:
@@ -34,7 +34,7 @@ def splice_config_for_round(config: RandomSpliceConfig, round_no: int) -> Random
     ignoring the legacy per-outer-round ``splice_round_speeds`` schedule.
     """
     hybrid = config.search_backend in ("hybrid", "hybrid-restart", "hybrid-local-control")
-    if hybrid:
+    if hybrid or config.splice_speed == "vvfast":
         speed = config.splice_speed
     else:
         sequence = config.splice_round_speeds

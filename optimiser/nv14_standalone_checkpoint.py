@@ -20,11 +20,12 @@ from nv14_score import record_improves
 PROPAGATION_RESULT_ENV = "NV14_STANDALONE_PROPAGATION_RESULT"
 
 
-def report_propagation_gain(gain: bool) -> None:
+def report_propagation_gain(gain: bool, *, disabled: bool = False) -> None:
     path = os.environ.get(PROPAGATION_RESULT_ENV)
     if path:
         try:
-            Path(path).write_text("1\n" if gain else "0\n", encoding="utf-8")
+            Path(path).write_text("disabled\n" if disabled else "1\n" if gain else "0\n",
+                                  encoding="utf-8")
         except OSError as exc:
             print(f"[standalone:propagation] unable to report search outcome: {exc}",
                   file=sys.stderr, flush=True)

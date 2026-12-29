@@ -407,7 +407,9 @@ def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = N
                     result = subprocess.run(command, cwd=ROOT, check=False, env=child_env)
                     if result.returncode == 0 and report.is_file():
                         try:
-                            propagation_gain = report.read_text(encoding="utf-8").strip() == "1"
+                            outcome = report.read_text(encoding="utf-8").strip()
+                            propagation_gain = outcome == "1"
+                            skip_propagation = skip_propagation or outcome == "disabled"
                         except (OSError, UnicodeError) as exc:
                             print(f"[standalone:propagation] unable to read search outcome: {exc}",
                                   file=sys.stderr, flush=True)

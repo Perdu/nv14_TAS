@@ -129,8 +129,8 @@ class RandomSpliceConfig:
             if type(getattr(self, field)) is not int or getattr(self, field) < 0:
                 raise ValueError(f"{field} must be a nonnegative integer")
         allowed_speeds = {"current", "vfast", "very-fast", "fast", "normal", "slow"}
-        if self.splice_speed is not None and self.splice_speed not in allowed_speeds - {"current"}:
-            raise ValueError("splice_speed must be very-fast/vfast, fast, normal or slow")
+        if self.splice_speed is not None and self.splice_speed not in (allowed_speeds - {"current"}) | {"vvfast"}:
+            raise ValueError("splice_speed must be vvfast, very-fast/vfast, fast, normal or slow")
         if (not isinstance(self.splice_round_speeds, (tuple, list)) or
                 any(mode not in allowed_speeds for mode in self.splice_round_speeds)):
             raise ValueError("splice_round_speeds must be current,very-fast/vfast,fast,normal,slow")
@@ -1311,6 +1311,8 @@ def optimise_random_splices(
     waypoint becomes a *required* state-repair target with the reference's
     switch/door history; failure abandons that splice, not its constraints.
     """
+    if config.splice_speed == "vvfast":
+        raise ValueError("vvfast requires named splices")
     if target_goal is not None:
         return _optimise_target_splices(
             level, source_frames, config, target_goal, range_start=range_start,
