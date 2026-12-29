@@ -16,4 +16,5 @@ docker run --rm -it -e DISPLAY=$DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix -v $HOM
    git add volume/splices/"$1"/ volume/n_levels/"$1".ltm && \
    git ci -pm "$1: $2" -e && \
    git add volume/splices/$1/ volume/n_levels/$1.ltm && \
+   sed -i "/$1/d" optimiser/done.txt && \
    ./encode.sh -l -n $1
