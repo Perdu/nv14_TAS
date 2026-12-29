@@ -1,7 +1,7 @@
 [local]
 search = "population"
-target_frame = 489
-range = "389:489"
+target_frame = 499
+range = "371:499"
 # touching the same bb twice requires enemy simulation because of enemy
 # thinker schedule
 simulate-enemies = true
