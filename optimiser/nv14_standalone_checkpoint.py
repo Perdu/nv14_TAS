@@ -7,9 +7,27 @@ from __future__ import annotations
 
 from pathlib import Path
 import json
+import os
+import sys
 import time
 
 from nv14_score import record_improves
+
+
+# Private, per-invocation status file used by tas.py for managed Hybrid/Both.
+# Use the actual verified backend decision rather than parsing coloured logs,
+# timestamps, or changes to the (always rewritten) session checkpoint.
+PROPAGATION_RESULT_ENV = "NV14_STANDALONE_PROPAGATION_RESULT"
+
+
+def report_propagation_gain(gain: bool) -> None:
+    path = os.environ.get(PROPAGATION_RESULT_ENV)
+    if path:
+        try:
+            Path(path).write_text("1\n" if gain else "0\n", encoding="utf-8")
+        except OSError as exc:
+            print(f"[standalone:propagation] unable to report search outcome: {exc}",
+                  file=sys.stderr, flush=True)
 
 
 def publish_named_checkpoint(*, input_path: Path, output_path: Path,

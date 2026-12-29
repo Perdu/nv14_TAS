@@ -37,7 +37,8 @@ def test_direct_backend_no_premerge_or_route_config(tmp_path, monkeypatch, mode,
     if backend == 'auto':
         assert cmd[cmd.index('--goal-config') + 1] == '../splices/demo/end.txt'
     if backend == 'local':
-        assert '--stagnation-rounds' not in cmd
+        # Standalone Local already applies the shared/default patience.
+        assert cmd[cmd.index('--stagnation-rounds') + 1] == '50'
     if backend in ('both','hybrid'):
         assert '--no-propagation' in cmd
 
@@ -62,6 +63,72 @@ def test_post_search_order_and_opt_out(tmp_path, monkeypatch):
     assert tas.main(['auto','demo','end','--no-propagation'], env={}) == 0
     assert [item[0] for item in events] == ['run','publish']
     assert '--no-propagation' not in events[0][2]
+
+
+@pytest.mark.parametrize("mode", ["auto", "local", "goal"])
+@pytest.mark.parametrize("published", [False, True])
+def test_direct_merge_only_after_verified_publication(tmp_path, monkeypatch, capsys,
+                                                     mode, published):
+    _, goals, _ = setup_files(tmp_path, monkeypatch)
+    # Local uses the goal as its --config, so enable propagation in the
+    # route itself to test the same requested repair for every direct mode.
+    (goals / "multi-splicer.toml").write_text(
+        '[multi-splicer]\nsplice-files=["end"]\nmerge-repair-at-end=true\n')
+    calls = []
+    monkeypatch.setattr(tas.subprocess, "run", lambda command, **kwargs:
+                        calls.append(command) or SimpleNamespace(returncode=0))
+    import nv14_standalone_checkpoint as pub
+    monkeypatch.setattr(pub, "publish_named_checkpoint", lambda **kwargs: published)
+    assert tas.main([mode, "demo", "end"], env={}) == 0
+    assert len(calls) == (2 if published else 1)
+    if published:
+        assert "--repair" in calls[-1]
+    else:
+        assert "skipped merge/repair" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("mode", ["hybrid", "both"])
+@pytest.mark.parametrize("reported", [None, "0", "1"])
+def test_managed_merge_requires_positive_invocation_outcome(
+        tmp_path, monkeypatch, capsys, mode, reported):
+    from nv14_standalone_checkpoint import PROPAGATION_RESULT_ENV
+    setup_files(tmp_path, monkeypatch)
+    calls, reports = [], []
+
+    def run(command, **kwargs):
+        calls.append(command)
+        if command[2] == mode:
+            report = Path(kwargs["env"][PROPAGATION_RESULT_ENV])
+            reports.append(report)
+            assert not report.exists()
+            if reported is not None:
+                report.write_text(reported)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(tas.subprocess, "run", run)
+    assert tas.main([mode, "demo", "end"], env={}) == 0
+    assert len(calls) == (2 if reported == "1" else 1)
+    assert len(reports) == 1 and not reports[0].parent.exists()
+    if reported == "1":
+        assert "--repair" in calls[-1]
+    else:
+        assert "skipped merge/repair" in capsys.readouterr().out
+
+
+def test_failed_direct_publication_does_not_run_merge(tmp_path, monkeypatch, capsys):
+    setup_files(tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(tas.subprocess, "run", lambda command, **kwargs:
+                        calls.append(command) or SimpleNamespace(returncode=0))
+    import nv14_standalone_checkpoint as pub
+
+    def fail(**kwargs):
+        raise ValueError("unverifiable output")
+
+    monkeypatch.setattr(pub, "publish_named_checkpoint", fail)
+    assert tas.main(["auto", "demo", "end"], env={}) == 0
+    assert len(calls) == 1
+    assert "skipped merge/repair" in capsys.readouterr().out
 
 
 def test_no_route_never_runs_post_propagation(tmp_path, monkeypatch):

@@ -91,6 +91,9 @@ class UserSpliceResult:
     improvements: int
     attempts: int
     evaluations: int
+    # True only for a newly feasible/improved durable stage record or a
+    # verified improved completion; a session-only checkpoint is not enough.
+    propagation_gain: bool = False
 
 
 def _search_stage(level: Level, branch: tuple[InputFrame, ...],
@@ -644,6 +647,7 @@ def optimise_user_splices(
     start_from_stage_bests: bool = False,
     reference_frames: Sequence[InputFrame] | None = None,
     merge_stage_bests: bool = False,
+    final_merge_requires_gain: bool = False,
     skip_startup_merge: bool = False,
     merge_workers: int | None = None,
     merge_only: bool = False,
@@ -1226,6 +1230,20 @@ def optimise_user_splices(
                 stage_best[i] = score.objective_key
                 stage_best_evaluation[i] = score
                 restored_stage_frames[i] = replay
+
+    def stage_record_keys():
+        return tuple(score.objective_key if score is not None else None
+                     for score in stage_checkpoint_evals)
+
+    def has_propagation_gain(previous_keys, previous_improvements=0):
+        # The independently validated named archive, rather than the current
+        # input/session score or a rewritten frontier, is the reference.
+        return (any(candidate is not None and record_improves(candidate, previous)
+                    for candidate, previous in zip(stage_record_keys(), previous_keys))
+                or (require_complete and improvements > previous_improvements))
+
+    archived_stage_keys = stage_record_keys()
+
     def section_duration(index: int, frames: tuple[InputFrame, ...]) -> int | None:
         """Measure an actual within-replay checkpoint interval when meaningful.
 
@@ -2996,6 +3014,15 @@ def optimise_user_splices(
             report_checkpoint_summary("after merges")
             return UserSpliceResult(best_output, improvements, attempts, evaluations)
 
+    # When a startup merge already propagated the saved/starting records,
+    # only a subsequent search gain warrants a second (final) merge.
+    if merge_stage_bests and not skip_startup_merge:
+        final_merge_keys = stage_record_keys()
+        final_merge_improvements = improvements
+    else:
+        final_merge_keys = archived_stage_keys
+        final_merge_improvements = 0
+
     if type(resume_outer_round) is not int or resume_outer_round < 0:
         raise ValueError("invalid saved outer-round progress")
     first_round = (int(active_phase["round_no"]) if active_phase is not None
@@ -3820,9 +3847,17 @@ def optimise_user_splices(
             break
     if save_outer_round is not None:
         save_outer_round(None)
+    propagation_gain = has_propagation_gain(archived_stage_keys)
     if merge_stage_bests:
-        # Saved stage checkpoints may have changed during the last search
-        # round; an entry-time merge cannot propagate those new results.
-        run_saved_merge_pass("final", repair=merge_repair_at_end)
+        # Keep full-route and explicit merge behaviour unchanged. A selected
+        # single-stage search need not repeat the merge/repair sweep when
+        # neither its named records nor a verified completion got better.
+        if (not final_merge_requires_gain or
+                has_propagation_gain(final_merge_keys, final_merge_improvements)):
+            run_saved_merge_pass("final", repair=merge_repair_at_end)
+        elif progress:
+            progress("[auto:user-splice:merge:final] skipped "
+                     "(no new feasible checkpoint or improved saved record)")
     report_checkpoint_summary("final")
-    return UserSpliceResult(best_output, improvements, attempts, evaluations)
+    return UserSpliceResult(best_output, improvements, attempts, evaluations,
+                            propagation_gain=propagation_gain)

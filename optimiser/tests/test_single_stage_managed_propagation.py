@@ -189,6 +189,7 @@ def test_cli_passes_enabled_merge_repair_and_retime_for_single_stage(tmp_path, m
     assert stages == ('98', '159', '236', 'end')
     assert kwargs['start_at'] == kwargs['stop_at'] == '159'
     assert kwargs['merge_stage_bests'] is True
+    assert kwargs['final_merge_requires_gain'] is True
     assert kwargs['merge_repair_at_end'] is True
     assert kwargs['merge_retime_gains'] is True
     assert kwargs['merge_only'] is False
@@ -253,3 +254,24 @@ def test_standalone_hybrid_keeps_loaded_input_if_source_file_changes(tmp_path, m
     main()
     assert len(searched) == 2
     assert searched[0] == searched[1]
+
+
+def test_managed_hybrid_reports_new_archive_then_no_gain(tmp_path, monkeypatch):
+    import sys
+    import nv14_user_splice as us
+    from nv14_cli import main
+    from nv14_standalone_checkpoint import PROPAGATION_RESULT_ENV
+
+    source, goals, _route = _native_level_fixture(tmp_path)
+    monkeypatch.setattr(us, "_search_stage", lambda *args, **kwargs: ((), 0, 1))
+    report = tmp_path / "propagation"
+    monkeypatch.setenv(PROPAGATION_RESULT_ENV, str(report))
+    monkeypatch.setattr(sys, "argv", [
+        "optimize_replay.py", "hybrid", str(source),
+        "--goal-config", str(goals / "159.txt"), "--no-propagation",
+        "--workers", "1", "--output", str(tmp_path / "best.txt")])
+    main()
+    assert report.read_text().strip() == "1"
+    report.unlink()
+    main()
+    assert report.read_text().strip() == "0"

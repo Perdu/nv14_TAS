@@ -1,6 +1,7 @@
 """Patch 49: merge after searching, without expanding normal seed history."""
 from __future__ import annotations
 
+import pytest
 import nv14_user_splice as us
 from nv14_engine import InputFrame
 from nv14_endpoint import EndpointGoal, EndpointEvaluator
@@ -77,3 +78,40 @@ def test_merging_disabled_does_not_run_extra_pass(monkeypatch):
                           saved_stage_candidates={
                               'first': [(InputFrame(left=True),) + source[1:]],
                               'last': [source]}, merge_stage_bests=False)
+
+
+@pytest.mark.parametrize("skip_startup", [False, True])
+def test_selected_stage_skips_final_merge_after_no_gain(monkeypatch, skip_startup):
+    level, source, _ = _baseline()
+    stages = _stages(("first", "last"))
+    monkeypatch.setattr(us, "_search_stage", lambda *_a, **_kw: ((), 0, 1))
+    messages = []
+    result = optimise_user_splices(
+        level, source, stages,
+        RandomSpliceConfig(rounds=1, workers=1, iterations=2),
+        completion_policy="checkpoint", start_at="first", stop_at="first",
+        merge_stage_bests=True, final_merge_requires_gain=True,
+        skip_startup_merge=skip_startup,
+        saved_stage_candidates={"first": [source], "last": [source]},
+        progress=messages.append)
+    assert not result.propagation_gain
+    assert any("[auto:user-splice:merge:final] skipped" in m for m in messages)
+    assert not any("[auto:user-splice:merge:final] done:" in m for m in messages)
+
+
+def test_selected_stage_still_runs_final_merge_after_gain(monkeypatch):
+    level, source, _ = _baseline()
+    edited = (InputFrame(left=True),) + source[1:]
+    stages = _stages(("first", "last"))
+    monkeypatch.setattr(us, "_search_stage", lambda *_a, **_kw: (((edited, 10),), 1, 1))
+    messages = []
+    result = optimise_user_splices(
+        level, source, stages,
+        RandomSpliceConfig(rounds=1, workers=1, iterations=2),
+        completion_policy="checkpoint", start_at="first", stop_at="first",
+        merge_stage_bests=True, final_merge_requires_gain=True,
+        skip_startup_merge=True,
+        saved_stage_candidates={"first": [source], "last": [source]},
+        progress=messages.append)
+    assert result.propagation_gain
+    assert any("[auto:user-splice:merge:final] done:" in m for m in messages)

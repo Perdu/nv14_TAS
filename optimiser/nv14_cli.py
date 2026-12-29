@@ -7656,6 +7656,7 @@ def main() -> None:
                     start_from_stage_bests=args.auto_splice_each_best,
                     reference_frames=reference_frames,
                     merge_stage_bests=args.auto_splice_merge_bests or merge_only or repair_at_end or retime_gains,
+                    final_merge_requires_gain=bool(args._both_mode or args.auto_splice_single),
                     skip_startup_merge=args.auto_splice_skip_startup_merge,
                     merge_only=merge_only,
                     merge_verbose=args.auto_splice_merge_verbose,
@@ -7852,6 +7853,11 @@ def main() -> None:
                         stages=all_stages,
                         stage_promotion=promote_global_auto_splices,
                         route_inputs=route_inputs)
+                if args._both_mode:
+                    # The TAS launcher may request an invocation-private
+                    # outcome for its optional post-search propagation pass.
+                    from nv14_standalone_checkpoint import report_propagation_gain
+                    report_propagation_gain(result.propagation_gain)
                 if not result.improvements:
                     # The final global Auto pass may have published a new
                     # completed winner even when splice search found nothing.

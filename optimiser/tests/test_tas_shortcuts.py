@@ -282,7 +282,7 @@ def test_compact_level_used_for_post_search_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(tas.subprocess, 'run', run)
     monkeypatch.setattr(checkpoint, 'supports_named_publication', lambda _: True)
     monkeypatch.setattr(checkpoint, 'publish_named_checkpoint',
-                        lambda **kwargs: published.append(kwargs))
+                        lambda **kwargs: published.append(kwargs) or True)
     monkeypatch.setattr(checkpoint, 'post_search_propagation_requested', propagate)
     assert tas.main(['884', 'a', '765'], env={}) == 0
     assert len(launches) == 2

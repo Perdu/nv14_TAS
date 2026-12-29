@@ -33,6 +33,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import sys
+import tempfile
 import tomllib
 from collections.abc import Mapping, Sequence
 
@@ -102,7 +103,8 @@ with its usual progress, search budget, and output path. After the search,
 verified Auto/Local results are also published as wip/LEVEL_SPLICE.ltm (plus
 replay TXT and frontier); Hybrid/Both already use the same stage writer.
 If a multi-splicer.toml exists, configured merging/retiming/repair may run
-AFTER standalone search, never as an implicit startup operation. Use
+AFTER standalone search when a new feasible checkpoint or better saved result
+was found, never as an implicit startup operation. Use
 --no-propagation to skip those post-search operations while retaining checkpoint
 saving. Hybrid stays on its requested splice. Auto without SPLICE retains
 the legacy standalone mode. Check mode reads only the positional input and
@@ -392,8 +394,25 @@ def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = N
         output_name = last_option("--output")
         if output_name is not None and not listing:
             (ROOT / output_name).parent.mkdir(parents=True, exist_ok=True)
+        propagation_gain = False
         try:
-            result = subprocess.run(command, cwd=ROOT, check=False)
+            if splice and not listing and selected in ("both", "hybrid"):
+                from nv14_standalone_checkpoint import PROPAGATION_RESULT_ENV
+                # A session best is not necessarily a saved-record gain.
+                # Let the managed backend report its verified decision in a
+                # private file; no stdout capture or persistent stale flag.
+                with tempfile.TemporaryDirectory(prefix="nv14-standalone-") as directory:
+                    report = Path(directory) / "propagation"
+                    child_env = dict(os.environ, **{PROPAGATION_RESULT_ENV: str(report)})
+                    result = subprocess.run(command, cwd=ROOT, check=False, env=child_env)
+                    if result.returncode == 0 and report.is_file():
+                        try:
+                            propagation_gain = report.read_text(encoding="utf-8").strip() == "1"
+                        except (OSError, UnicodeError) as exc:
+                            print(f"[standalone:propagation] unable to read search outcome: {exc}",
+                                  file=sys.stderr, flush=True)
+            else:
+                result = subprocess.run(command, cwd=ROOT, check=False)
             exit_code = result.returncode
         except KeyboardInterrupt:
             # Direct optimisers save individual verified improvements while
@@ -426,7 +445,7 @@ def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = N
                       "shared population checkpoint publishing skipped", flush=True)
             else:
                 try:
-                    publish_named_checkpoint(
+                    propagation_gain = publish_named_checkpoint(
                         input_path=ROOT / input_name, output_path=ROOT / output_name,
                         replay_output_path=(ROOT / replay_name if replay_name else None),
                         goal_path=goal_path, name=splice,
@@ -453,6 +472,10 @@ def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = N
         config_name = last_option("--config", env.get("TAS_CONFIG", "examples/config.toml"))
         repair, merge = post_search_propagation_requested(ROOT / config_name, ROOT / route)
         if not (repair or merge):
+            continue
+        if not propagation_gain:
+            print("[standalone:propagation] skipped merge/repair "
+                  "(no new feasible checkpoint or improved saved record)", flush=True)
             continue
         follow_up = [sys.executable, str(ROOT / "optimize_replay.py"),
                      "auto", input_name, "--config", config_name,
