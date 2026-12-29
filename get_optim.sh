@@ -7,6 +7,8 @@ SCRIPT_DIR="$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 cd "$SCRIPT_DIR"
 
 EXTRACT_FOLDER="extract"
+CONTAINER=""
+CONTROL_SOCKET="/tmp/libtas-control/control.sock"
 
 if [ $# -lt 1 ]; then
     # OPTIM_FILE="optimiser/wip/optim.ltm"
@@ -45,46 +47,7 @@ else
     exit 1
 fi
 
-echo "Searching for level $LEVEL"
-
-TARGET_MOVIE="/home/n_levels/$LEVEL.ltm"
-CONTAINER=""
-CONTROL_SOCKET="/tmp/libtas-control/control.sock"
-
-# Find a running libTAS instance with the matching movie argument.
-while IFS= read -r name; do
-    if docker exec "$name" sh -c '
-        [ -S "$2" ] || exit 1
-
-        for p in /proc/[0-9]*/cmdline; do
-            args=$(tr "\000" "\n" 2>/dev/null < "$p") || continue
-            exe=$(printf "%s\n" "$args" | head -n 1)
-
-            [ "${exe##*/}" = "libTAS" ] || continue
-
-            if printf "%s\n" "$args" | grep -Fxq -- "$1"; then
-                exit 0
-            fi
-        done
-
-        exit 1
-    ' sh "$TARGET_MOVIE" "$CONTROL_SOCKET"; then
-
-        if [[ -n "$CONTAINER" ]]; then
-            echo "Multiple instances found for $LEVEL" >&2
-            exit 1
-        fi
-
-        CONTAINER="$name"
-    fi
-done < <(docker ps --filter ancestor=libtas_n --format '{{.Names}}')
-
-if [[ -z "$CONTAINER" ]]; then
-    echo "No libTAS instance found for $LEVEL" >&2
-    exit 1
-fi
-
-echo "Found $CONTAINER ($CONTROL_SOCKET)"
+CONTAINER=$(lib/find_container.sh $LEVEL)
 
 # Python client executed inside the matching container.
 PYTHON_CODE=$(cat <<'PY'
