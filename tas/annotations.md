@@ -144,7 +144,7 @@ Somehow I can't reproduce the RTA jump... It's faster, but I can't reproduce it 
 That said, even if I reach the doorswitch faster, I struggle doing a score as good as the current TAS
 
 # 03-3
-rerecords: 2286
+rerecords: 2292
 
 Can't beat the drone in the beginning (except if jumping, but it's then slower)
 Going after the drone without jumping on the wall in the beginning is a bit slower (reaching platform on frame 273 instead of 267)
@@ -539,7 +539,12 @@ If we jump 1f earlier after the last lp, we crash on the ceiling
 We can't get a better diagonal lp jump by slowing right before landing, except for the one the crashes us on the ceiling.
 
 # 12-1
-rerecords: 1203
+rerecords: 1254
+
+Branch 9: faster way to the drone pacelock
+Branch 8: faster way to the drone pacelock, detected
+Branch 7: bbbwj on bottom right bb
+Branch 6: attempt at starting with the switches
 
 cj on the top bb is useless
 cj on third bb is useless
@@ -2268,7 +2273,7 @@ rerecords: 272
 
 
 # 67-0
-rerecords: 256
+rerecords: 280
 
 
 
@@ -2297,7 +2302,7 @@ rerecords: 0
 
 
 # 68-0
-rerecords: 338
+rerecords: 342
 
 Branch 9: inverted inputs
 
@@ -2428,7 +2433,7 @@ rerecords: 524
 
 
 # 72-0
-rerecords: 204
+rerecords: 209
 
 
 
@@ -2510,9 +2515,11 @@ rerecords: 166
 
 
 # 75-1
-rerecords: 110
+rerecords: 142
 
 Branch 9: skipping drone 1
+Branch 8: bwj on first tile
+Branch 7: bwj on second tile, then going left
 
 # 75-2
 rerecords: 0
@@ -2618,9 +2625,9 @@ Not faster:
 Branch 9: For the end section, direct jump on the wall instead of double jump using the slope (with slower arrival)
 
 # 79-0
-rerecords: 48
+rerecords: 63
 
-
+Branch 9: Starting way up a bit faster
 
 # 79-1
 rerecords: 0
@@ -2808,7 +2815,7 @@ rerecords: 519
 
 
 # 85-3
-rerecords: 19
+rerecords: 32
 
 Branch 9: faster way to the top, but killed by gunner
 
@@ -2881,12 +2888,12 @@ rerecords: 1370
 
 
 # 88-2
-rerecords: 1121
+rerecords: 1123
 
 
 
 # 88-3
-rerecords: 778
+rerecords: 791
 
 For the first locked door swith jumping on the right then jumping on the left was slower
 
@@ -2900,7 +2907,7 @@ rerecords: 1769
 
 
 # 89-0
-rerecords: 109
+rerecords: 110
 
 Branch 9: fast way to the left
 Branch 8: way left
@@ -3234,4 +3241,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 284993
+# Total rerecords: 285159
