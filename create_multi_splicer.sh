@@ -59,4 +59,7 @@ echo "Commit? (y/N)"
 read ans
 if [ "$ans" == "y" ]; then
     git add volume/splices/$level/ volume/n_levels/$level.ltm && git ci -m "Add splice files for $level"
+    if ! grep -qF -- "$level" optimiser/todo.txt; then
+        echo "m $level --auto-runs 2 --splice-speed slow --splice-each-best" >> optimiser/todo.txt
+    fi
 fi
