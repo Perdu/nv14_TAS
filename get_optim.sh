@@ -25,9 +25,9 @@ else
             else
                 param="$3"
             fi
-            OPTIM_FILE="optimiser/wip/$level_$2.$param.ltm"
+            OPTIM_FILE="optimiser/wip/${level}_$2.$param.ltm"
         else
-            OPTIM_FILE="optimiser/wip/$level_$2.ltm"
+            OPTIM_FILE="optimiser/wip/${level}_$2.ltm"
         fi
     else
         OPTIM_FILE="optimiser/wip/$level.ltm"
