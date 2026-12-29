@@ -5,14 +5,24 @@ cd "$SCRIPT_DIR"
 
 set -euo pipefail
 
-# Usage: ./create_multi_splicer.sh 88-4
+# Usage: ./create_multi_splicer.sh 88-4|884
 # Run from the directory containing volume/, or set SPLICES_ROOT.
-if [[ $# -ne 1 || ! $1 =~ ^[0-9]+-[0-9]+$ ]]; then
-    echo "Usage: $0 LEVEL (e.g. 88-4)" >&2
-    exit 2
+if [[ $# -ne 1 ]]; then
+    echo "Usage: $0 LEVEL (e.g. 88-4 or 884)" >&2
+    exit 1
 fi
 
-level=$1
+level="$1"
+
+if [[ $level =~ ^[0-9]{3}$ ]]; then
+    level="${level:0:2}-${level:2:1}"
+fi
+
+if [[ ! $level =~ ^[0-9]+-[0-9]+$ ]]; then
+    echo "Usage: $0 LEVEL (e.g. 88-4 or 884)" >&2
+    exit 1
+fi
+
 splice_dir="${SPLICES_ROOT:-volume/splices}/$level"
 output="$splice_dir/multi-splicer.toml"
 
