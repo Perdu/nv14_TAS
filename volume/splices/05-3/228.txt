@@ -1,0 +1,12 @@
+[local]
+search = "population"
+target_frame = 238
+range = "159:238"
+simulate-enemies = true
+secondary_objective = "min-y"
+require-interaction = ["testdoor:1"]
+objective = "earliest-detection"
+target-object = "thwump:0"
+
+
+
