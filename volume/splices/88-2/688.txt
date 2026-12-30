@@ -6,4 +6,4 @@ simulate-enemies = true
 objective = "earliest-arrival"
 target_region = "203:223,376:416"
 secondary_objective = "max-x"
-require-interaction = ["testdoor:7", "testdoor:8", "testdoor:3", "testdoor:4", "testdoor:9", "testdoor:0", "testdoor:1"]
+require-interaction = ["testdoor:7", "testdoor:8", "testdoor:3", "testdoor:4", "testdoor:9", "testdoor:2", "testdoor:0", "testdoor:1"]
