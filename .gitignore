@@ -29,3 +29,6 @@ optimiser/#*
 *.pyd
 *.so
 chatgpt_package.zip
+wip_backup/
+todebug/
+handovers/
