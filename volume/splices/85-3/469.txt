@@ -7,6 +7,5 @@ objective = "earliest-arrival"
 target_region = "277:297,227:287"
 secondary_objective = "min-x"
 # require-interaction = ["testdoor:0"]
-
-
+vy-window = ":0"
 
