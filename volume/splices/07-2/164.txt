@@ -1,0 +1,14 @@
+[local]
+search = "population"
+target_frame = 174
+range = "87:174"
+simulate-enemies = true
+objective = "earliest-arrival"
+target_region = "263:303,188:208"
+secondary_objective = "min-y"
+# require-interaction = ["testdoor:0"]
+no-drone-detection = "drone:1"
+no-drone-detection-frames = "123:128"
+
+
+
