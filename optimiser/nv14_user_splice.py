@@ -20,7 +20,8 @@ import random
 import time
 
 from nv14_score import record_improves
-from nv14_auto import AutoEvaluation, evaluate_replay_with_sentinel
+from nv14_auto import (AutoEvaluation, evaluate_replay_with_sentinel,
+                       pre_finish_exit_edge_distance_text)
 from nv14_endpoint import EndpointGoal, EndpointEvaluator, EndpointEvaluation
 from nv14_engine import InputFrame, Level, StaticColliderKind, parse_level_string
 from nv14_random_splice import (RandomSpliceConfig, _control_preserved,
@@ -458,7 +459,8 @@ def _realign_next_section_seed(
 
 def _stage_improvement_text(goal: EndpointGoal,
                             previous: EndpointEvaluation | None,
-                            current: EndpointEvaluation) -> str:
+                            current: EndpointEvaluation, *,
+                            level: Level | None = None) -> str:
     """Human-readable *physical* results, never internal sorting keys.
 
     A ranking key like (832.0, -90.067) encodes a minimisation order: its
@@ -503,11 +505,12 @@ def _stage_improvement_text(goal: EndpointGoal,
                    f"; {label} {previous.secondary_value:.9g} -> "
                    f"{current.secondary_value:.9g}")
     elif goal.exit_distance_tiebreak and current.pre_finish_exit_distance is not None:
-        gap = current.pre_finish_exit_distance
-        old_gap = previous.pre_finish_exit_distance if previous is not None else None
-        result += (f"; exit proximity {gap:.9g}"
-                   if old_gap is None else
-                   f"; exit proximity {old_gap:.9g} -> {gap:.9g}")
+        gap = (pre_finish_exit_edge_distance_text(level, current, precision=9)
+               if level is not None else "unavailable")
+        old_gap = (pre_finish_exit_edge_distance_text(level, previous, precision=9)
+                   if level is not None and previous is not None else None)
+        result += (f"; exit proximity {gap}" if old_gap is None else
+                   f"; exit proximity {old_gap} -> {gap}")
     return result
 
 
@@ -549,7 +552,8 @@ def _scored_exit_gap_text(evaluation: EndpointEvaluation | None) -> str:
     return f"{evaluation.secondary_value} px"
 
 
-def _stage_summary_text(goal: EndpointGoal, evaluation: EndpointEvaluation) -> str:
+def _stage_summary_text(goal: EndpointGoal, evaluation: EndpointEvaluation, *,
+                        level: Level | None = None) -> str:
     """Show coordinate objectives once in summaries, without duplicate positions.
 
     Temporary improvement logs still retain the full physical position; the
@@ -566,7 +570,9 @@ def _stage_summary_text(goal: EndpointGoal, evaluation: EndpointEvaluation) -> s
             result += f"; {goal.secondary_objective} {evaluation.secondary_value:.9g}"
         elif (goal.exit_distance_tiebreak and
               evaluation.pre_finish_exit_distance is not None):
-            result += f"; exit proximity {evaluation.pre_finish_exit_distance:.9g}"
+            gap = (pre_finish_exit_edge_distance_text(level, evaluation, precision=9)
+                   if level is not None else "unavailable")
+            result += f"; exit proximity {gap}"
         return result
     # Earliest-arrival / earliest-interaction goals can rank tied frames by
     # a coordinate *secondary* objective.  In that case the primary objective
@@ -576,7 +582,7 @@ def _stage_summary_text(goal: EndpointGoal, evaluation: EndpointEvaluation) -> s
     if goal.secondary_objective in ("min-x", "max-x", "min-y", "max-y"):
         return (f"frame {evaluation.frame}; {goal.secondary_objective} "
                 f"{evaluation.secondary_value:.9g}")
-    return _stage_improvement_text(goal, None, evaluation)
+    return _stage_improvement_text(goal, None, evaluation, level=level)
 
 
 def _stage_savings_text(goal: EndpointGoal,
@@ -1457,7 +1463,7 @@ def optimise_user_splices(
                 progress(f"[auto:user-splice:propagated] verified completed "
                          f"replay -> {stages[i].name!r}: saved downstream "
                          f"stage best; "
-                         f"{_stage_improvement_text(stages[i].goal, previous, candidate)}")
+                         f"{_stage_improvement_text(stages[i].goal, previous, candidate, level=level)}")
         return promoted
 
     # An in-flight backend phase is separate from the saved stage bests.
@@ -1570,7 +1576,7 @@ def optimise_user_splices(
             evaluation = stage_checkpoint_evals[from_best_index]
             progress(f"[auto:user-splice:from-best] {from_best!r}: "
                      f"starting at stage {stages[first_stage].name!r} from saved "
-                     f"checkpoint; {_stage_improvement_text(stages[from_best_index].goal, None, evaluation)}")
+                     f"checkpoint; {_stage_improvement_text(stages[from_best_index].goal, None, evaluation, level=level)}")
     # Create the initial stage checkpoints as well as subsequent new bests.
     # Compare against validated on-disk checkpoints first: an existing better
     # movie must never be overwritten by a weaker starting replay.
@@ -1593,14 +1599,14 @@ def optimise_user_splices(
                 if progress:
                     progress(f"[auto:user-splice:initial] {stage.name!r}: "
                              "saved starting stage result; "
-                             f"{_stage_improvement_text(stage.goal, None, baseline_evaluation)}"
+                             f"{_stage_improvement_text(stage.goal, None, baseline_evaluation, level=level)}"
                              f"{reported_savings(i, baseline_evaluation)}")
     if progress and not (summary_only or merge_only):
         for i, replay in enumerate(restored_stage_frames):
             if replay is not None:
                 progress(f"[auto:user-splice:resume] {stages[i].name!r}: "
                          "restored a strictly better historical checkpoint; "
-                         f"{_stage_improvement_text(stages[i].goal, None, stage_best_evaluation[i])}"
+                         f"{_stage_improvement_text(stages[i].goal, None, stage_best_evaluation[i], level=level)}"
                          f"{reported_savings(i, stage_best_evaluation[i])}")
     # A previously saved completed best is also an authoritative source for
     # downstream stage checkpoints. Do this before the next search starts,
@@ -1898,7 +1904,7 @@ def optimise_user_splices(
                 progress(f"[auto:user-splice:summary:empty] {stage.name!r}: "
                          f"no saved stage gain{row_distance}")
                 continue
-            detail = _stage_summary_text(stage.goal, candidate)
+            detail = _stage_summary_text(stage.goal, candidate, level=level)
             inheritance, exact_in_best = propagation_summary(i, archived, candidate)
             elapsed = section_duration(i, archived)
             if elapsed is not None:
@@ -1909,7 +1915,7 @@ def optimise_user_splices(
                     detail += f"; fastest archived section {min(timed)} frames"
             if best_stage is None or candidate.objective_key < best_stage.objective_key:
                 against = ("best run has no feasible checkpoint" if best_stage is None
-                           else "full run: " + _stage_summary_text(stage.goal, best_stage))
+                           else "full run: " + _stage_summary_text(stage.goal, best_stage, level=level))
                 summary_tag = ("summary:dead-end" if stage.dead_end else "summary:pending")
                 status = ("dead-end (reporting only; " + stage_checkpoint_origin[i] + ")"
                           if stage.dead_end else "pending (" + stage_checkpoint_origin[i] + ")")
@@ -1927,7 +1933,7 @@ def optimise_user_splices(
                 progress(f"[auto:user-splice:summary:propagated] {stage.name!r}: "
                          f"{state} ({stage_checkpoint_origin[i]}){inheritance}; "
                          f"splice: {detail}; full run: "
-                         f"{_stage_summary_text(stage.goal, best_stage)}"
+                         f"{_stage_summary_text(stage.goal, best_stage, level=level)}"
                          f"{reported_savings(i, candidate, archived)}"
                          f"{row_distance}")
 
@@ -2134,7 +2140,7 @@ def optimise_user_splices(
                     if merge_only and progress:
                         annotation = " [dead-end]" if stages[later].dead_end else ""
                         progress(f"{report} {label}: new saved stage best; "
-                                 f"{_stage_improvement_text(stages[later].goal, None, score)}"
+                                 f"{_stage_improvement_text(stages[later].goal, None, score, level=level)}"
                                  f"{reported_savings(later, score, padded)}{annotation}")
                 if frontier_callback and (not merge_only or changed_archive):
                     frontier_callback(stages[later].name,
@@ -3568,7 +3574,7 @@ def optimise_user_splices(
                                     progress(
                                         f"[auto:hybrid:gain:{'absolute' if absolute_stage_gain else 'input'}] "
                                         f"{stage.name!r}: {label}; "
-                                        f"{_stage_improvement_text(stage.goal, previous_session, evaluation)}; "
+                                        f"{_stage_improvement_text(stage.goal, previous_session, evaluation, level=level)}; "
                                         f"{_stage_savings_text(stage.goal, evaluation, input_stage_evals[index], 'input run')}; "
                                         f"{_stage_savings_text(stage.goal, evaluation, previous_absolute, 'previous absolute best')}")
                         saved_stage = stage_checkpoint_evals[index]
@@ -3609,7 +3615,7 @@ def optimise_user_splices(
                                 progress(f"[auto:user-splice:{temporary_tag}] "
                                          f"round {round_no+1} stage {index+1}/{len(stages)} "
                                          f"{stage.name!r}: {label}; "
-                                         f"{_stage_improvement_text(stage.goal, old_evaluation, evaluation)}"
+                                         f"{_stage_improvement_text(stage.goal, old_evaluation, evaluation, level=level)}"
                                          f"{reported_savings(index, evaluation, normalized)}")
                     if is_final_gain:
                         candidate_rank, completed_frames = candidate_final
@@ -3660,10 +3666,17 @@ def optimise_user_splices(
                                     "checkpoint-ranked save (full-run completion not required); "
                                     + completed_text)
                             if require_complete and previous_best_rank is not None:
+                                # The final rank contains centre distances.
+                                # Use each actual completed door's collision
+                                # edge gap in output, even for a non-exit goal.
+                                # Re-evaluate only accepted, logged winners.
+                                old_gap = pre_finish_exit_edge_distance_text(
+                                    level, evaluate_replay_with_sentinel(level, previous_best_output))
+                                new_gap = pre_finish_exit_edge_distance_text(
+                                    level, evaluate_replay_with_sentinel(level, best_output))
                                 completed_text += (
                                     f"; verified pre-finish exit distance "
-                                    f"{previous_best_rank[0][1]:.12g} -> "
-                                    f"{candidate_rank[0][1]:.12g} px")
+                                    f"{old_gap} -> {new_gap} px")
                             # Standalone Hybrid may save a better *completed*
                             # replay while a stronger stage checkpoint is
                             # still the absolute best. Mark this line itself,
@@ -3677,7 +3690,7 @@ def optimise_user_splices(
                                      f"({stage.name}); {completed_text}; "
                                      f"{'final-goal' if index == len(stages)-1 else 'stage-goal'} comparison "
                                      f"({'informational' if require_complete else 'checkpoint ranking'}): "
-                                     f"{_stage_improvement_text(stage.goal, previous_final, evaluation)}; "
+                                     f"{_stage_improvement_text(stage.goal, previous_final, evaluation, level=level)}; "
                                      f"{_stage_savings_text(stage.goal, evaluation, input_stage_evals[index], 'input run')}; "
                                      f"{previous_savings}{stage_status}; saved")
 
@@ -3816,7 +3829,7 @@ def optimise_user_splices(
                          f"distinct evaluations, {len(eligible)} eligible replay(s), "
                          f"{temp_gains} stage-best update(s); "
                          f"stage best "
-                         f"{_stage_improvement_text(stage.goal, None, stage_best_evaluation[index]) if stage_best_evaluation[index] is not None else 'none'}; "
+                         f"{_stage_improvement_text(stage.goal, None, stage_best_evaluation[index], level=level) if stage_best_evaluation[index] is not None else 'none'}; "
                          f"{reported_savings(index, stage_best_evaluation[index], restored_stage_frames[index]) if stage_best_evaluation[index] is not None else 'no feasible stage checkpoint'}; "
                          f"{time.monotonic() - stage_started:.1f}s")
             if not eligible:
@@ -3872,7 +3885,7 @@ def optimise_user_splices(
                 if progress:
                     score = original_endpoints[index].evaluate(winner)
                     progress(f"[auto:vvfast] {stage.name!r}: "
-                             f"{_stage_improvement_text(stage.goal, vvfast_baseline if vvfast_baseline.feasible else None, score)}; "
+                             f"{_stage_improvement_text(stage.goal, vvfast_baseline if vvfast_baseline.feasible else None, score, level=level)}; "
                              f"{_stage_savings_text(stage.goal, score, vvfast_baseline if vvfast_baseline.feasible else None, 'carried input')}; "
                              + ("pass complete" if index == last_stage else
                                 "continuing with this replay"))

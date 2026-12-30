@@ -21,7 +21,8 @@ import random
 import time
 from collections.abc import Callable, Sequence
 
-from nv14_auto import NEUTRAL_INPUT, evaluate_replay_with_sentinel, mutate_jump_pulse
+from nv14_auto import (NEUTRAL_INPUT, evaluate_replay_with_sentinel, mutate_jump_pulse,
+                       pre_finish_exit_edge_distance)
 from nv14_endpoint import EndpointEvaluation, EndpointEvaluator, EndpointGoal, verify_endpoint
 from nv14_engine import APP_TILE_SCALE, OBJTYPE_EXIT, InputFrame, Level
 from nv14_population import (
@@ -175,12 +176,11 @@ def endpoint_exit_edge_distance(
     if (evaluation.pre_finish_exit_distance is not None
             and math.isfinite(evaluation.pre_finish_exit_distance)
             and evaluation.completed_exit_index in indexes):
-        centre_distance = evaluation.pre_finish_exit_distance
-    else:
-        centre_distance = min(math.hypot(
-            evaluation.x - float(doors[index][0]),
-            evaluation.y - float(doors[index][1]),
-        ) for index in indexes)
+        return pre_finish_exit_edge_distance(level, evaluation)
+    centre_distance = min(math.hypot(
+        evaluation.x - float(doors[index][0]),
+        evaluation.y - float(doors[index][1]),
+    ) for index in indexes)
     return centre_distance - level.player.r - APP_TILE_SCALE
 
 

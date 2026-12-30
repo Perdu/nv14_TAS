@@ -95,3 +95,45 @@ def test_incomplete_checkpoint_gain_does_not_claim_game_completion(monkeypatch):
     gain, = [msg for msg in messages if 'improved verified final replay' in msg]
     assert 'verified game completion frame: not reached -> not reached' in gain
     assert 'final-goal comparison (checkpoint ranking): frame 10' in gain
+
+
+def test_final_replay_and_stage_report_same_pre_finish_door_gap(monkeypatch):
+    from dataclasses import replace
+    import nv14_user_splice as us
+    from tests.test_population_exit_distance import completed_variants
+    from nv14_auto import pre_finish_exit_edge_distance
+
+    level, far, close, implicit_goal = completed_variants()
+    goal = replace(implicit_goal, secondary_objective="min-exit-distance")
+    old, new = (evaluate_replay_with_sentinel(level, frames) for frames in (far, close))
+    old_gap, new_gap = (pre_finish_exit_edge_distance(level, e) for e in (old, new))
+    monkeypatch.setattr(us, '_search_stage', lambda *a, **k: (((close, 29),), 1, 1))
+    messages = []
+    result = optimise_user_splices(
+        level, far, [UserSpliceStage('end', goal, 0, 29)],
+        RandomSpliceConfig(rounds=1, iterations=1, workers=1),
+        completion_policy='complete', progress=messages.append)
+    assert result.frames == close
+    gain, = [msg for msg in messages if 'improved verified final replay' in msg]
+    assert f'verified pre-finish exit distance {old_gap:.12g} -> {new_gap:.12g} px' in gain
+    assert f'min-exit-distance {old_gap:.9g} -> {new_gap:.9g}' in gain
+    endpoint = EndpointEvaluator(level, implicit_goal)
+    old_endpoint = endpoint.evaluate(far + (InputFrame(),))
+    new_endpoint = endpoint.evaluate(close + (InputFrame(),))
+    assert f'exit proximity {old_gap:.9g} -> {new_gap:.9g}' in (
+        us._stage_improvement_text(implicit_goal, old_endpoint, new_endpoint, level=level))
+    assert f'exit proximity {new_gap:.9g}' in (
+        us._stage_summary_text(implicit_goal, new_endpoint, level=level))
+
+
+def test_signed_exit_gap_and_missing_exit_are_not_raw_centre_distance():
+    from dataclasses import replace
+    from tests.test_population_exit_distance import completed_variants
+    from nv14_auto import pre_finish_exit_edge_distance_text
+
+    level, far, _, _ = completed_variants()
+    evaluation = evaluate_replay_with_sentinel(level, far)
+    overlap = replace(evaluation, pre_finish_exit_distance=20.0)
+    assert pre_finish_exit_edge_distance_text(level, overlap) == "-2"
+    assert pre_finish_exit_edge_distance_text(
+        level, replace(overlap, completed_exit_index=None)) == "unavailable"

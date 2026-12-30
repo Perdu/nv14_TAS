@@ -31,6 +31,7 @@ from nv14_auto import (
     evaluate_replay_with_sentinel,
     optimise_autonomous,
     pre_finish_exit_edge_distance,
+    pre_finish_exit_edge_distance_text,
     verify_trimmed_replay,
 )
 from nv14_score import record_improves
@@ -5321,7 +5322,7 @@ def _check_input_splices(level: Level, frames: Sequence[InputFrame],
                 feasible += 1
                 _print_check_line(
                     f"[check:feasible] {stage.name!r}{label}: "
-                    f"{_stage_summary_text(stage.goal, evaluation)}; "
+                    f"{_stage_summary_text(stage.goal, evaluation, level=stage_level)}; "
                     f"simulate-enemies={str(stage.simulate_enemies).lower()}",
                     feasible=True, color=color)
             else:
@@ -5505,6 +5506,7 @@ def _run_inter_round_multisplicer_auto(
         options.append((recovered, True))
     best = None
     best_key = None
+    best_evaluation = None
     for candidate, from_disk in options:
         if candidate is None:
             continue
@@ -5529,6 +5531,7 @@ def _run_inter_round_multisplicer_auto(
             AUTO_OBJECTIVE_SPEEDRUN)
         if best_key is None or key < best_key:
             best, best_key = body, key
+            best_evaluation = checked
     if best is None:
         print(message("skipped: no verified completed replay under full physics and route controls"),
               flush=True)
@@ -5591,7 +5594,7 @@ def _run_inter_round_multisplicer_auto(
     winner = best
 
     def publish(candidate: AutoCandidate) -> None:
-        nonlocal best_key, published, winner
+        nonlocal best_key, best_evaluation, published, winner
         # Verify the exact text that _write_result will serialize. Relevant
         # stage checkpoints are promoted only after the completed winner passes
         # this gate, using each named goal's independent full-physics ranking.
@@ -5619,8 +5622,9 @@ def _run_inter_round_multisplicer_auto(
         packed = clean_ineffective_air_jumps(level, packed, completed_run=True)
         _write_result(source, output_path, replay_output_path,
                       encode_complex_replay(packed))
-        previous_key = best_key
+        previous_evaluation = best_evaluation
         best_key = key
+        best_evaluation = checked
         published += 1
         winner = packed
         if stage_promotion is not None:
@@ -5630,9 +5634,13 @@ def _run_inter_round_multisplicer_auto(
                               f"{len(promoted)} splice checkpoint(s): "
                               + ", ".join(repr(name) for name in promoted)),
                       flush=True)
+        # Ranking uses centre-to-centre distance; the visible value must
+        # match the signed pre-finish door edge gap shown by named splices.
+        old_gap = pre_finish_exit_edge_distance_text(level, previous_evaluation)
+        new_gap = pre_finish_exit_edge_distance_text(level, checked)
         _print_best_line(message(f"new verified absolute best: "
                                  f"{len(packed)} frames; exit distance "
-                                 f"{previous_key[2]:.12g} -> {key[2]:.12g} px; saved"),
+                                 f"{old_gap} -> {new_gap} px; saved"),
                          color=color)
 
     def progress(update: AutoProgress) -> None:

@@ -23,6 +23,10 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from nv14_endpoint import EndpointEvaluation
 
 from nv14_engine import (
     InputFrame,
@@ -577,7 +581,7 @@ class AutoEvaluation:
 
 
 def pre_finish_exit_edge_distance(
-    level: Level, evaluation: AutoEvaluation
+    level: Level, evaluation: AutoEvaluation | EndpointEvaluation
 ) -> float | None:
     """Return the signed ninja-edge to exit-edge gap before completion.
 
@@ -593,6 +597,7 @@ def pre_finish_exit_edge_distance(
         centre_distance is None
         or not math.isfinite(centre_distance)
         or exit_index is None
+        or exit_index < 0
     ):
         return None
     door = level.static_world.entry_for_ref(
@@ -601,6 +606,14 @@ def pre_finish_exit_edge_distance(
     if door is None:
         return None
     return centre_distance - level.player.r - door.r
+
+
+def pre_finish_exit_edge_distance_text(
+    level: Level, evaluation: AutoEvaluation | EndpointEvaluation, *, precision: int = 12,
+) -> str:
+    """Format the physical gap, never an internal ranking-key component."""
+    gap = pre_finish_exit_edge_distance(level, evaluation)
+    return "unavailable" if gap is None else format(gap, f".{precision}g")
 
 
 @dataclass(frozen=True, slots=True)

@@ -14,10 +14,10 @@ def _args(*extra):
     return cli.build_parser().parse_args(["auto", "replay.ltm", "--auto-random-splice", "--auto-splice-mode", "user", "--auto-splice-files", "478,end", *extra])
 
 
-def _test_eval(frames, *, distance=1.0, complete=True):
+def _test_eval(frames, *, distance=1.0, complete=True, exit_index=None):
     return SimpleNamespace(
         valid=complete, finish_tick=(len(frames) if complete else None),
-        pre_finish_exit_distance=distance,
+        pre_finish_exit_distance=distance, completed_exit_index=exit_index,
         final_gold_mask=0, gold_bonus_ticks=0,
     )
 
@@ -173,8 +173,14 @@ def test_global_auto_publishes_subpixel_same_frame_gain(monkeypatch, tmp_path, c
     improved = (InputFrame(left=True),) + body[1:]
     written = []
 
+    from tests.test_auto import _running_exit_level
+    level = _running_exit_level()
+
     def evaluate(_level, frames):
-        return _test_eval(frames, distance=9.9 if tuple(frames) == improved else 10.0)
+        # The internal tie-break is centre-to-centre. The reported gap is
+        # exactly 22 pixels smaller with the ordinary N player/door radii.
+        return _test_eval(frames, distance=31.9 if tuple(frames) == improved else 32.0,
+                          exit_index=0)
 
     monkeypatch.setattr(cli, "evaluate_replay_with_sentinel", evaluate)
     monkeypatch.setattr(cli, "verify_trimmed_replay",
@@ -191,7 +197,7 @@ def test_global_auto_publishes_subpixel_same_frame_gain(monkeypatch, tmp_path, c
 
     monkeypatch.setattr(cli, "optimise_autonomous_campaign", campaign)
     winner = cli._run_inter_round_multisplicer_auto(
-        object(), [body], args=_args(), source=SimpleNamespace(),
+        level, [body], args=_args(), source=SimpleNamespace(),
         output_path=tmp_path / "best.ltm", replay_output_path=None,
         level_identifier="55-4", color=False, round_number=1, final_pass=final_pass)
     assert winner == improved
@@ -867,3 +873,37 @@ def test_cli_global_auto_inherits_mixed_splice_config_between_rounds_and_final(
     log = capsys.readouterr().out
     assert 'inter-round-auto' in log and 'final-auto' in log
     assert log.count('simulate-enemies=true; 5 stagnant rounds;') == 2
+
+
+@pytest.mark.parametrize("final_pass", [False, True])
+def test_global_auto_reports_same_physical_gap_as_end_splice(
+        monkeypatch, tmp_path, capsys, final_pass):
+    from dataclasses import replace
+    from tests.test_population_exit_distance import completed_variants
+    from nv14_auto import evaluate_replay_with_sentinel, pre_finish_exit_edge_distance
+    from nv14_endpoint import EndpointEvaluator
+
+    level, far, close, goal = completed_variants()
+    endpoint = EndpointEvaluator(level, replace(goal, secondary_objective="min-exit-distance"))
+    gaps = [endpoint.evaluate(frames + (InputFrame(),)).secondary_value
+            for frames in (far, close)]
+    evaluations = [evaluate_replay_with_sentinel(level, frames) for frames in (far, close)]
+    assert gaps == pytest.approx([pre_finish_exit_edge_distance(level, e) for e in evaluations])
+    assert evaluations[0].pre_finish_exit_distance - gaps[0] == pytest.approx(22)
+
+    def campaign(_level, frames, config, **kwargs):
+        assert tuple(frames) == far
+        candidate = AutoCandidate((*close, InputFrame()), evaluations[1], "real improvement")
+        kwargs["best_callback"](candidate)
+        return SimpleNamespace(result=SimpleNamespace(best=candidate),
+                               completed_runs=1, interrupted=False)
+
+    monkeypatch.setattr(cli, "optimise_autonomous_campaign", campaign)
+    monkeypatch.setattr(cli, "_write_result", lambda *_a: None)
+    winner = cli._run_inter_round_multisplicer_auto(
+        level, (far,), args=_args(), source=SimpleNamespace(),
+        output_path=tmp_path / "best.ltm", replay_output_path=None,
+        level_identifier="test", color=False, round_number=1, final_pass=final_pass)
+    assert winner == close
+    assert (f"29 frames; exit distance {gaps[0]:.12g} -> {gaps[1]:.12g} px; saved"
+            in capsys.readouterr().out)

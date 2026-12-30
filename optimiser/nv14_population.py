@@ -24,6 +24,7 @@ import tempfile
 import time
 from typing import Any
 
+from nv14_auto import pre_finish_exit_edge_distance
 from nv14_checkpoint import OPTIMISER_VERSION, canonical_json_bytes, optimiser_build_hash
 from nv14_engine import InputFrame
 from nv14_endpoint import EndpointEvaluation, EndpointEvaluator, EndpointGoal, pending_interaction_targets
@@ -739,9 +740,9 @@ def optimise_local_population(
                 summary += f"; required jump={evaluation.jump_event[0]}"
             if evaluation.interaction_events:
                 summary += "; interaction=" + ",".join(atom.label for atom in evaluation.interaction_events)
-            if evaluation.pre_finish_exit_distance is not None:
-                summary += (f"; pre-finish door gap="
-                            f"{evaluation.pre_finish_exit_distance-edge_sum:.2f}px")
+            gap = pre_finish_exit_edge_distance(level, evaluation)
+            if gap is not None:
+                summary += f"; pre-finish door gap={gap:.2f}px"
             if goal.secondary_objective is not None:
                 summary += f"; secondary {goal.secondary_objective}={evaluation.secondary_value:.15g}"
         if goal.exit_distance_tiebreak and exit_door is not None:
