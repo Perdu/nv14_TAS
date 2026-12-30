@@ -266,7 +266,7 @@ rerecords: 179
 Branch 9: dying at low speed
 
 # 05-3
-rerecords: 1662
+rerecords: 1667
 
 Branch 9: getting detected by thwump 0 on the left
 Branch 8: attempt at beating the drone on the way to the end
@@ -2436,9 +2436,9 @@ rerecords: 524
 
 
 # 72-0
-rerecords: 204
+rerecords: 215
 
-
+Branch 9: last jump on the tile instead of the bb
 
 # 72-1
 rerecords: 0
@@ -2518,12 +2518,13 @@ rerecords: 166
 
 
 # 75-1
-rerecords: 152
+rerecords: 175
 
 Branch 9: skipping drone 1
 Branch 8: bwj on first tile
 Branch 7: bwj on second tile, then going left
 Branch 6: finally beating the drone
+Branch 4: fast ending
 
 # 75-2
 rerecords: 0
@@ -2659,9 +2660,10 @@ rerecords: 87
 
 
 # 80-1
-rerecords: 18
+rerecords: 188
 
-
+Branch 9: attempt at clipping earlier
+Branch 7: attempt at another clip, using later thwump
 
 # 80-2
 rerecords: 226
@@ -2703,12 +2705,12 @@ Branch 8: attempt at bumping directly right
 Branch 7: bumping right
 
 # 81-3
-rerecords: 0
+rerecords: 38
 
-
+Branch 6: walljumping through a laser because why not
 
 # 81-4
-rerecords: 0
+rerecords: 4
 
 
 
@@ -2731,7 +2733,7 @@ rerecords: 0
 
 
 # 82-3
-rerecords: 1307
+rerecords: 1335
 
 Branch 9: attempt at clipping to the door with a rcj combo
 Branch 8: attmpt at clip with a cj
@@ -2765,7 +2767,7 @@ rerecords: 0
 
 
 # 83-4
-rerecords: 386
+rerecords: 393
 
 
 
@@ -2785,7 +2787,7 @@ Branch 7: bwj before switch 0 to get detected by upper thwump
 Branch 6: not getting detected by upper thwump after switch 0
 
 # 84-2
-rerecords: 152
+rerecords: 154
 
 
 
@@ -2820,7 +2822,7 @@ rerecords: 519
 
 
 # 85-3
-rerecords: 6
+rerecords: 8
 
 
 
@@ -2830,7 +2832,7 @@ rerecords: 24
 
 
 # 86-0
-rerecords: 0
+rerecords: 12
 
 
 
@@ -2840,7 +2842,7 @@ rerecords: 0
 
 
 # 86-2
-rerecords: 150
+rerecords: 154
 
 
 
@@ -2855,7 +2857,7 @@ rerecords: 0
 
 
 # 87-0
-rerecords: 0
+rerecords: 6
 
 
 
@@ -2887,12 +2889,12 @@ Doing a rj right of the doorswitch is slower. A wall jump as well
 A wall jump after going over the switch is slower as well
 
 # 88-1
-rerecords: 1370
+rerecords: 1395
 
 
 
 # 88-2
-rerecords: 1121
+rerecords: 1122
 
 
 
@@ -3247,4 +3249,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 285286
+# Total rerecords: 285624
