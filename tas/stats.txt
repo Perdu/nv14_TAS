@@ -1,4 +1,4 @@
-Levels with multi-splicer.toml: 283 (56.60%)
+Levels with multi-splicer.toml: 288 (57.60%)
 
 Levels already TASed (optimization level >= 0):
 Highscores: 500

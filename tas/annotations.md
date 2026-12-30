@@ -348,12 +348,16 @@ We can jump one frame earlier in the beginning, but then we don't get good enoug
 Branch 8: last jump if drone was not there (only gains 2f))
 
 # 07-3
-rerecords: 632
+rerecords: 633
 
 We need the missing to explodeon the platform ceiling, and for this we can't land too much on the left and jump to fast
 
 # 07-4
-rerecords: 2816
+rerecords: 2864
+
+Branch 9: quad bb on the way up
+Branch 8: quad bb on the next bb
+Branch 7: another different way up
 
 Adding another jump on the slope of the way up from the bowl is not faster because the bb on the way down slows us down
 Double jumping on the bb on the lower left corner instead of reverse slope jump is not faster
@@ -361,7 +365,12 @@ Corner jump on the bb on the way up is not faster
 Not jumping in the end is not faster
 
 # 08-0
-rerecords: 1258
+rerecords: 1334
+
+Branch 9: faster way to the top
+Branch 8: way up with a quad bb
+Branch 7: double quad bb
+Branch 6: trying to beat the drone
 
 If very precisely timed, we can make a second jump on a bb on the left - but it's useless
 The second jump we make on the way up makes us land later, but more to the right. It's better to get detected by the drone earlier!
@@ -2518,7 +2527,7 @@ rerecords: 166
 
 
 # 75-1
-rerecords: 175
+rerecords: 201
 
 Branch 9: skipping drone 1
 Branch 8: bwj on first tile
@@ -3249,4 +3258,4 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 285624
+# Total rerecords: 285775
