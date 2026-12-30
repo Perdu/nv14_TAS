@@ -451,8 +451,12 @@ def run_worker(queue: Queue, cwd: Path, poll: float, grace: float, once: bool) -
             # Leave failed jobs in doing, rather than endlessly relaunching a
             # malformed command. Operator can fix the entry before recovery.
             print(f"[queue] launch failed ({exc}); left in doing.txt. "
-                  f"Use 'recover --line N --force' after fixing it.", file=sys.stderr, flush=True)
-            return 1
+                  "Use 'recover --line N --force' after fixing it."
+                  + ("" if once else "\n[queue] continuing with next task"),
+                  file=sys.stderr, flush=True)
+            if once:
+                return 1
+            continue
         if interrupted or rc in (130, -signal.SIGINT):
             progress = progress_from_log(log)
             replacement = resume_command(command, progress)
@@ -460,9 +464,12 @@ def run_worker(queue: Queue, cwd: Path, poll: float, grace: float, once: bool) -
             print(f"[queue] interrupted; requeued first: {replacement}", flush=True)
             return 130
         if rc != 0:
-            print(f"[queue] command exited {rc}; left in doing.txt for inspection: {log}",
+            print(f"[queue] command exited {rc}; left in doing.txt for inspection: {log}"
+                  + ("" if once else "\n[queue] continuing with next task"),
                   file=sys.stderr, flush=True)
-            return 1
+            if once:
+                return 1
+            continue
         queue.finish(command)
         print("[queue] completed; moved to done.txt", flush=True)
         if once:

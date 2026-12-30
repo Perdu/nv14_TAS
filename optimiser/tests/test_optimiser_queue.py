@@ -334,6 +334,74 @@ Path("unexpected-launch").write_text("failed")
     assert (tmp_path / "done.txt").read_text() == ""
 
 
+
+@pytest.mark.parametrize("bad_command,diagnostic", [
+    ("m 88-3 --start-at-splice 605", "command exited 1"),
+    ("m 88-3 'unterminated", "launch failed"),
+])
+@pytest.mark.parametrize("once", [False, True])
+def test_failed_task_remains_in_doing_without_blocking_queue(
+        tmp_path, bad_command, diagnostic, once):
+    runner = _tool_script(tmp_path, """\
+import sys
+from pathlib import Path
+if sys.argv[2] == "88-3":
+    print("start splice '605' is not a unique name in splice-files", flush=True)
+    sys.exit(1)
+Path(sys.argv[2] + ".finished").touch()
+""")
+    good_command = "m 88-4"
+    queue = Queue(tmp_path)
+    queue.todo.write_text(bad_command + "\n" + good_command + "\n")
+    result = subprocess.run(
+        [sys.executable, str(runner), "--queue-dir", str(tmp_path),
+         "--cwd", str(tmp_path), "run", *(["--once"] if once else [])],
+        text=True, capture_output=True, timeout=10,
+    )
+    assert diagnostic in result.stderr
+    assert "left in doing.txt" in result.stderr
+    assert queue.doing.read_text().splitlines() == [bad_command]
+    assert result.returncode == (1 if once else 0), result.stdout + result.stderr
+    if once:
+        assert queue.todo.read_text().splitlines() == [good_command]
+        assert queue.done.read_text() == ""
+        assert not (tmp_path / "88-4.finished").exists()
+    else:
+        assert "continuing with next task" in result.stderr
+        assert queue.todo.read_text() == ""
+        assert queue.done.read_text().splitlines() == [good_command]
+        assert (tmp_path / "88-4.finished").exists()
+        assert "todo.txt is empty" in result.stdout
+    if diagnostic == "command exited 1":
+        assert any("start splice '605'" in path.read_text()
+                   for path in (tmp_path / "logs").glob("*.log"))
+
+
+def test_stop_added_during_failed_child_is_consumed_before_next_task(tmp_path):
+    runner = _tool_script(tmp_path, """\
+import sys
+from pathlib import Path
+if sys.argv[2] == "88-3":
+    # Simulate another terminal issuing a stop while the task is running.
+    from optimiser_queue import Queue
+    Queue(Path.cwd()).request_stop()
+    sys.exit(1)
+raise AssertionError("STOP must prevent another task starting")
+""")
+    failed, pending = "m 88-3", "m 88-4"
+    queue = Queue(tmp_path)
+    queue.todo.write_text(f"{failed}\n{pending}\n")
+    result = subprocess.run(
+        [sys.executable, str(runner), "--queue-dir", str(tmp_path),
+         "--cwd", str(tmp_path), "run"], text=True, capture_output=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "STOP instruction consumed" in result.stdout
+    assert queue.todo.read_text().splitlines() == [pending]
+    assert queue.doing.read_text().splitlines() == [failed]
+    assert queue.done.read_text() == ""
+
+
 def test_cwd_override_cannot_replace_the_adjacent_tas_script(tmp_path):
     runner = tmp_path / "runner"
     work = tmp_path / "work"
