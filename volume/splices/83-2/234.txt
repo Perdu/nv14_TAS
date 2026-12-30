@@ -2,7 +2,7 @@
 search = "population"
 target_frame = 234
 range = "160:234"
-simulate-enemies = false
+simulate-enemies = true
 objective = "earliest-arrival"
 target_region = "314:334,400:420"
 secondary_objective = "max-y"
