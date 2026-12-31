@@ -63,9 +63,9 @@ static double square(double x, int *overflow)
 
 typedef struct endpoint_rank {
     size_t violated, missing, pending, missing_interactions;
-    int exhausted, dead, events, finite;
+    int exhausted, dead, events, finite, feasible;
     size_t missing_jump;
-    double penalty, frame;
+    double penalty, frame, score;
     double values[4];
     double distances[8]; /* exact arguments to the metric's square/hypot calls */
 } endpoint_rank;
@@ -103,7 +103,7 @@ static int identical_metric_inputs(const endpoint_rank *a, const endpoint_rank *
     /* Missing drone/guard detections have no spatial penalty. Only missing
      * object interactions need the original player position as well. */
     if (a->missing_interactions != b->missing_interactions) return 0;
-    if ((p->required_jump_count ? a->missing_interactions != 0 : a->missing > a->missing_jump) ||
+    if ((p->velocity_axis || p->required_jump_count ? a->missing_interactions != 0 : a->missing > a->missing_jump) ||
         (a->pending && !a->events))
         for (int i = 0; i < 2; ++i)
             if (a->values[i] != b->values[i]) return 0;
@@ -129,6 +129,9 @@ nv14_status nv14_endpoint_scan(
     int ambiguous = 0, overflow = 0;
     if (!p || !prefix || !out || !inputs || p->target_frame >= input_count ||
         prefix->frame > p->target_frame + 1 || (p->target_count && !out->events) ||
+        (p->velocity_axis && (p->earliest || p->target_count || p->has_circle ||
+            (p->velocity_axis != 2 && p->velocity_axis != 3) ||
+            p->velocity_start > p->velocity_end || p->velocity_end > p->target_frame)) ||
         (p->required_jump_count && (!out->jump_events || !p->required_jumps || p->has_jump_region)) ||
         (p->required_drone_count && (!out->drone_frames || !p->required_drones || !p->drone_starts || !p->drone_ends)) ||
         (p->required_guard_count && (!out->guard_frames || !p->required_guards)) ||
@@ -285,7 +288,11 @@ nv14_status nv14_endpoint_scan(
                 }
             }
         }
-        if (!p->earliest) continue;
+        if (!p->earliest && !p->velocity_axis) continue;
+        /* Once a qualifying velocity tick exists, ticks outside the interval
+         * cannot beat it. Still simulate to the terminal frame. */
+        if (p->velocity_axis && best && best_rank.feasible && frame > p->velocity_end)
+            continue;
         endpoint_rank rank = {0};
         /* Completion is terminal success even if a later collision in the
            same object scan also killed the player. Keep the actual dead flag
@@ -297,7 +304,11 @@ nv14_status nv14_endpoint_scan(
         rank.values[3] = state->player.pos.y - state->player.oldpos.y;
         rank.finite = isfinite(rank.values[0]) && isfinite(rank.values[1]) &&
                       isfinite(rank.values[2]) && isfinite(rank.values[3]);
-        rank.frame = rank.finite ? (double)frame : INFINITY;
+        rank.frame = (p->velocity_axis || rank.finite) ? (double)frame : INFINITY;
+        if (p->velocity_axis)
+            rank.score = rank.finite ? (p->velocity_min ? -rank.values[p->velocity_axis]
+                                                        : rank.values[p->velocity_axis])
+                                     : -INFINITY;
         double target_distance = INFINITY;
         for (size_t i = 0; i < p->target_count; ++i) {
             const nv14_endpoint_atom *a = &p->targets[i];
@@ -407,11 +418,26 @@ nv14_status nv14_endpoint_scan(
         int feasible = rank.finite && !rank.dead && !rank.missing && !rank.violated &&
                        constraint == 0.0 && region == 0.0 &&
                        (!p->target_count || rank.events);
+        if (p->velocity_axis && (frame < p->velocity_start || frame > p->velocity_end))
+            feasible = 0;
+        rank.feasible = feasible;
         int comparison = best ? discrete_compare(&rank, &best_rank) : -1;
         int better = !best || comparison < 0;
-        if (best && comparison == 0) {
+        if (p->velocity_axis && (feasible || (best && best_rank.feasible))) {
+            /* Feasible velocity ticks outrank every near miss. A strict score
+             * comparison keeps the first tick on equal primary scores, just
+             * like the reference evaluator. */
+            better = feasible && (!best || !best_rank.feasible || rank.score > best_rank.score);
+            if (better) ambiguous = 0;
+        } else if (best && comparison == 0) {
+            /* Infeasible velocity objectives rank ALL simulated ticks, not
+             * just the requested velocity interval. Equal penalties prefer
+             * proximity to target_frame, then the signed velocity score. */
             better = rank.penalty < best_rank.penalty ||
-                (rank.penalty == best_rank.penalty && rank.frame < best_rank.frame);
+                (rank.penalty == best_rank.penalty &&
+                 (p->velocity_axis ? (rank.frame > best_rank.frame ||
+                    (rank.frame == best_rank.frame && rank.score > best_rank.score))
+                  : rank.frame < best_rank.frame));
             double scale = fmax(fabs(rank.penalty), fabs(best_rank.penalty));
             double tolerance = 64.0 * (double)(p->required_count + p->required_jump_count + 1) * DBL_EPSILON * scale;
             tolerance = fmax(tolerance, 64.0 * (DBL_MIN * DBL_EPSILON));
@@ -420,7 +446,7 @@ nv14_status nv14_endpoint_scan(
             if (close && !identical_metric_inputs(&rank, &best_rank, p, seen_jumps)) ambiguous = 1;
             else if (better && !close) ambiguous = 0;
         } else if (better) ambiguous = 0;
-        if (feasible || better) {
+        if ((!p->velocity_axis && feasible) || better) {
             if (!best) {
                 best = nv14_state_clone(state, &error);
                 if (!best) { status = error.code; goto done; }
@@ -446,7 +472,7 @@ nv14_status nv14_endpoint_scan(
             if (forbidden_hits)
                 memcpy(out->forbidden_drone_frames, forbidden_hits, p->forbidden_drone_count * sizeof(*forbidden_hits));
         }
-        if (feasible) { ambiguous = 0; break; }
+        if (feasible && !p->velocity_axis) { ambiguous = 0; break; }
     }
     out->terminal_frame = (int64_t)state->frame - 1;
     out->terminal_dead = state->player.dead;

@@ -1338,7 +1338,7 @@ def backend_info():
         "compact_visual_capture": 1,
         # API 4 adds circular arrival geometry to the compiled endpoint plan.
         # The altered struct and constructor require a native rebuild.
-        "population_endpoint_api": 8,
+        "population_endpoint_api": 9,
         "implementation": "cython-unified-native",
         "strict_fp": bool(nv14_wrapper_strict_fp()),
         "complete_step_capability": NV14_CAP_COMPLETE_STEP,
@@ -4209,6 +4209,8 @@ cdef extern from "nv14_endpoint.h":
     ctypedef struct nv14_endpoint_plan:
         size_t target_frame, arrival_start
         uint8_t earliest, has_region, has_circle
+        uint8_t velocity_axis, velocity_min
+        size_t velocity_start, velocity_end
         double lower[4]
         double upper[4]
         double region[4]
@@ -4478,7 +4480,7 @@ cdef class NativeEndpointPlan:
                  required_drones=(), drone_frames=None,
                  required_guards=(), guard_frames=None,
                  forbidden_drones=(), no_drone_frames=None, drone_requirements=(),
-                 jump_requirements=()):
+                 jump_requirements=(), velocity_frames=None, velocity_objective=None):
         cdef Py_ssize_t i
         cdef size_t cursor = 0
         cdef nv14_endpoint_group *group
@@ -4490,6 +4492,19 @@ cdef class NativeEndpointPlan:
         if self._plan.arrival_start > self._plan.target_frame:
             raise ValueError("endpoint arrival start exceeds deadline")
         self._plan.earliest = bool(earliest)
+        if velocity_frames is not None:
+            if (earliest or targets or circle is not None
+                    or velocity_objective not in ("min-vx", "max-vx", "min-vy", "max-vy")
+                    or len(velocity_frames) != 2):
+                raise ValueError("invalid native velocity interval objective")
+            _as_size(velocity_frames[0], &self._plan.velocity_start, "velocity start")
+            _as_size(velocity_frames[1], &self._plan.velocity_end, "velocity end")
+            if not self._plan.velocity_start <= self._plan.velocity_end <= self._plan.target_frame:
+                raise ValueError("velocity interval lies outside endpoint horizon")
+            self._plan.velocity_axis = 2 if velocity_objective.endswith("vx") else 3
+            self._plan.velocity_min = velocity_objective.startswith("min-")
+        elif velocity_objective is not None:
+            raise ValueError("velocity objective requires an interval")
         if len(windows) != 4 or any(len(pair) != 2 for pair in windows):
             raise ValueError("endpoint needs four inclusive windows")
         for i in range(4):
@@ -4664,6 +4679,7 @@ cdef class NativeEndpointPlan:
                 raise ValueError("prefix frame count must be within the endpoint horizon")
             plan.target_frame -= 1
             plan.earliest = 0
+            plan.velocity_axis = 0
         if jump_event is not None:
             if (not plan.has_jump_region or len(jump_event) != 3
                     or not isinstance(jump_event[0], int) or isinstance(jump_event[0], bool)

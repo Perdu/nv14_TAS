@@ -30,6 +30,10 @@ typedef struct nv14_endpoint_jump_requirement {
 typedef struct nv14_endpoint_plan {
     size_t target_frame, arrival_start;
     uint8_t earliest, has_region, has_circle;
+    /* Optional inclusive velocity-objective interval. Axis 0 disables it;
+       2 = vx, 3 = vy. Sign selects the minimum or maximum. */
+    uint8_t velocity_axis, velocity_min;
+    size_t velocity_start, velocity_end;
     double lower[4], upper[4]; /* x, y, vx, vy; absent windows use infinities */
     double region[4];
     double circle[3]; /* centre x/y and inclusive radius */

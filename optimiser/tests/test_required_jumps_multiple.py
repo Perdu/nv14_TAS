@@ -241,10 +241,12 @@ def test_earliest_near_miss_preserves_history_at_selected_tick(monkeypatch):
     assert evaluator.evaluate(frames) == expected
 
 
-@pytest.mark.parametrize('extra', [dict(require_region=ALL, require_region_frames=(0, 3)),
-                                  dict(survive_after_goal=4),
-                                  dict(objective='max-vy', velocity_frames=(60, 75))])
-def test_multiple_jump_goals_retain_special_objective_fallback(monkeypatch, extra):
+@pytest.mark.parametrize('extra, expected_calls', [
+    (dict(require_region=ALL, require_region_frames=(0, 3)), [True]),
+    (dict(survive_after_goal=4), [True]),
+    (dict(objective='max-vy', velocity_frames=(60, 75)), []),
+])
+def test_multiple_jump_goals_use_reference_only_when_needed(monkeypatch, extra, expected_calls):
     frames = replay(count=90)
     goal = EndpointGoal(79, required_jumps=JUMPS, **extra)
     evaluator = EndpointEvaluator(floor_level(), goal)
@@ -258,7 +260,7 @@ def test_multiple_jump_goals_retain_special_objective_fallback(monkeypatch, extr
 
     monkeypatch.setattr(evaluator, 'evaluate_reference', reference)
     assert evaluator.evaluate(frames) == expected
-    assert calls == [True]
+    assert calls == expected_calls
 
 
 def test_missing_drone_does_not_make_equal_jump_metrics_ambiguous(monkeypatch):

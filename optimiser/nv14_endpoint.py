@@ -466,6 +466,13 @@ class EndpointEvaluator:
                 "From the optimiser directory run "
                 "'python3 build_native.py --force-cython --force'."
             )
+        if goal.velocity_frames is not None and endpoint_api < 9:
+            raise RuntimeError(
+                "velocity-frame endpoint search needs a rebuilt native extension "
+                f"(loaded endpoint API {endpoint_api}, needs 9). "
+                "From the optimiser directory run "
+                "'python3 build_native.py --force-cython --force'."
+            )
         self._source_key = native.population_input_key(self.source_frames)[0]
         self._descriptors = {int(item["load_index"]): item for item in self.level.object_descriptors()}
         self._has_doors = any(item["object_type"] == 9 for item in self._descriptors.values())
@@ -582,6 +589,8 @@ class EndpointEvaluator:
         return require_native().NativeEndpointPlan(
             target_frame=goal.target_frame, arrival_start=goal.arrival_start,
             earliest=goal.is_earliest, windows=windows, region=goal.target_region,
+            **({"velocity_frames": goal.velocity_frames, "velocity_objective": goal.objective}
+               if goal.velocity_frames is not None else {}),
             circle=goal.target_circle,
             required=required, avoided=avoided, targets=targets,
             jump_region=goal.require_jump_region, jump_frames=goal.require_jump_frames,
@@ -867,10 +876,7 @@ class EndpointEvaluator:
             raise ValueError(f"target frame {self.goal.target_frame} is outside a {len(key)}-frame replay")
         if key[:self._immutable_prefix_frame] != self._source_key[:self._immutable_prefix_frame]:
             raise ValueError("candidate changed the immutable cached prefix")
-        if (self._reference_required or self.goal.require_region is not None
-                or self.goal.velocity_frames is not None):
-            # A variable-frame velocity maximum must inspect each candidate
-            # tick. The native fixed-frame plan cannot choose that tick.
+        if self._reference_required or self.goal.require_region is not None:
             return self.evaluate_reference(frames)
         scan = self._native_plan.scan(
             self._prefix_for_packed(key), key, jump_event=self._prefix_jump, with_pre_position=True,
