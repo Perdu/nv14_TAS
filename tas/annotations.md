@@ -43,7 +43,7 @@ Didn't work:
 - Using the one-way platforms in the beginning to slow descent down
 
 # 01-2
-rerecords: 356
+rerecords: 575
 
 I copied the inputs of the RTA run for the beginning (up to the doorkey) because I find a better or even tying route
 
@@ -326,7 +326,7 @@ That double thwump cj is incredibly frame-perfect and hard to find. Hopefully I 
 It's possible to save 1f in the beginning with 2 jumps (1 small then 1 mid), but this requires doing the 3 thwump cj again and they're a pain to pull off correctly
 
 # 07-0
-rerecords: 1008
+rerecords: 1020
 
 I tried:
 - landing before starting the "pipe" jumps -> slower
@@ -388,7 +388,9 @@ jump from the bb does not allow us to jump straight into the hole on the left
 It's possible to do a 5-jump pipe jump in the end, but we need to slow down considerably to pull it off, and it ends up being slower.
 
 # 08-2
-rerecords: 1456
+rerecords: 1479
+
+Branch 9: starting with cj/rcj on the left
 
 It's possible to do a rj then a rcj on the spiky platform on the left, then another one on the second spiky platform on the left, but it's completely useless
 
@@ -1160,7 +1162,7 @@ rerecords: 453
 Branch 9: attempt at a direct corner jump to upper section
 
 # 31-4
-rerecords: 409
+rerecords: 410
 
 
 
@@ -1290,7 +1292,7 @@ rerecords: 817
 Branch 9: wtf push by the bb+corner
 
 # 36-2
-rerecords: 702
+rerecords: 711
 
 Branch 9: earlier way to the wall
 
@@ -1538,7 +1540,7 @@ rerecords: 104
 Branch 8: going dump using supercharged bumps
 
 # 44-0
-rerecords: 154
+rerecords: 155
 
 We seem to be drone-bottlenecked here.
 I wonder if a bwj could work and reach the switch directly
@@ -1704,10 +1706,12 @@ rerecords: 53
 Branch 9: jump on door after switch 0
 
 # 49-0
-rerecords: 124
+rerecords: 131
 
 Branch 9: lmao
 Branch 8: jumping normally on the left wall
+
+There are early gains on basically every splices (2-3 frames) that I don't manage to propagate to the end
 
 # 49-1
 rerecords: 340
@@ -2527,7 +2531,7 @@ rerecords: 166
 
 
 # 75-1
-rerecords: 201
+rerecords: 254
 
 Branch 9: skipping drone 1
 Branch 8: bwj on first tile
@@ -2760,13 +2764,14 @@ rerecords: 331
 
 
 # 83-1
-rerecords: 110
+rerecords: 132
 
 Branch 9: attempt at getting switch 1 from underneath
 Branch 8: very late detection by lower drone. I doesn't seem we can get both switches and leave
+Branch 7: attempt at beating second drone
 
 # 83-2
-rerecords: 189
+rerecords: 254
 
 
 
@@ -2831,9 +2836,9 @@ rerecords: 519
 
 
 # 85-3
-rerecords: 8
+rerecords: 11
 
-
+Branch 9: 2f faster to the top, but then gets killed by the chaingun. I didn't manage to propagate
 
 # 85-4
 rerecords: 24
@@ -2856,9 +2861,12 @@ rerecords: 154
 
 
 # 86-3
-rerecords: 174
+rerecords: 205
 
-
+Branch 9: clip
+Branch 8: clip, surviving
+Branch 7: later clip (clip4/clip5)
+Branch 6: setup for clip 6 to the end
 
 # 86-4
 rerecords: 0
@@ -2938,9 +2946,9 @@ F9: Basic PJ on higher 1 tile
 F8: PJ on Higher 1 tile + BWJ (1 frame slower)
 
 # 89-2
-rerecords: 0
+rerecords: 13
 
-
+Branch 9: higher wj on lp
 
 # 89-3
 rerecords: 0
@@ -3258,4 +3266,10 @@ Branch 4: slower ascent with push down by the top thwump
 
 It's possible to fall slightly faster by removing a jump frame after the switch, but I can't get a faster thwump bwj after that.
 
-# Total rerecords: 285775
+# 99-5
+
+
+# 99-9
+
+
+# Total rerecords: 286234

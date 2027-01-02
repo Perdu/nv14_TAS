@@ -2,9 +2,9 @@
 search = "population"
 target_frame = 193
 range = "85:193"
-simulate-enemies = false
+simulate-enemies = true
 objective = "earliest-arrival"
-target_region = "247:267,523:563"
+target_region = "247:267,523:583"
 secondary_objective = "min-x"
 # require-interaction = ["testdoor:0"]
 
